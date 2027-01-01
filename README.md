@@ -1,8 +1,8 @@
 # Toloou Core
 
 The independent core runtime for **Toloou**. It currently provides a small,
-dependency-free Node.js service, component health reporting, and durable local
-JSON state storage.
+dependency-free Node.js service, component health reporting, durable local
+JSON state storage, and bearer-token protection for state endpoints.
 
 ## Requirements
 
@@ -11,7 +11,11 @@ JSON state storage.
 
 ## Run
 
+Create a strong API token (at least 32 random bytes) and configure it in the
+environment. For example:
+
 ```sh
+export TOLOOU_API_TOKEN="$(node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))')"
 npm start
 ```
 
@@ -21,15 +25,22 @@ change the port, `TOLOOU_HOST` to change the bind address, or
 
 ## API
 
-- `GET /health` — component-oriented health report.
-- `GET /state` — read persisted state.
+- `GET /health` — public component-oriented health report.
+- `GET /state` — read persisted state; requires a bearer token.
 - `PUT /state` — replace state using JSON shaped as
-  `{"data":{"your":"values"}}`. Request bodies are limited to 1 MiB.
+  `{"data":{"your":"values"}}`; requires a bearer token. Request bodies are
+  limited to 1 MiB.
+
+Send the credential using the `Authorization: Bearer <token>` header.
+If `TOLOOU_API_TOKEN` is missing or shorter than 32 bytes, state endpoints
+return `503 auth_not_configured`. Missing or invalid credentials return
+`401 unauthorized`. The token is read only from the process environment and
+must never be committed to the repository.
 
 The state file is versioned and written using a temporary file followed by an
 atomic rename. It is intended for the initial single-process core; concurrent
 multi-process coordination and encrypted-at-rest storage are future work.
-Keep the service bound to localhost unless an authenticated deployment
+Keep the service bound to localhost unless a separately reviewed deployment
 boundary is added.
 
 ## Verify
