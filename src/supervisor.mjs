@@ -133,32 +133,42 @@ export class ComponentSupervisor {
 
   async checkHealth() {
     const results = [];
+    const heartbeatStates = new Map(
+      (this.#watchdog?.inspect() ?? []).map(item => [item.id, item.state])
+    );
     for (const entry of this.#entries.values()) {
-      if (entry.state !== "running" || !entry.healthCheck) continue;
-      let healthy = false;
-      try {
-        healthy = (await this.#withTimeout(entry.healthCheck(), `health check ${entry.id}`)) === true;
-      } catch {
+      if (entry.state !== "running") continue;
+      let healthy = true;
+      let failure = null;
+      if (entry.healthCheck) {
+        try {
+          healthy = (await this.#withTimeout(entry.healthCheck(), `health check ${entry.id}`)) === true;
+        } catch (error) {
+          healthy = false;
+          failure = this.#message(error);
+        }
+      } else if (this.#watchdog && heartbeatStates.get(entry.id) === "stale") {
         healthy = false;
+        failure = "Heartbeat became stale";
       }
       if (healthy) {
         this.#watchdog?.heartbeat(entry.id);
         results.push({ id: entry.id, state: "healthy", action: "none" });
-      } else {
-        entry.state = "degraded";
-        entry.updatedAt = this.#now();
-        entry.lastError = "Health check failed";
-        if (entry.restartOnFailure && entry.restartCount < entry.maxRestarts) {
-          entry.restartCount += 1;
-          try {
-            await this.restart(entry.id);
-            results.push({ id: entry.id, state: "running", action: "restarted" });
-          } catch {
-            results.push({ id: entry.id, state: "failed", action: "restart_failed" });
-          }
-        } else {
-          results.push({ id: entry.id, state: entry.state, action: "none" });
+        continue;
+      }
+      entry.state = "degraded";
+      entry.updatedAt = this.#now();
+      entry.lastError = failure ?? "Health check failed";
+      if (entry.restartOnFailure && entry.restartCount < entry.maxRestarts) {
+        entry.restartCount += 1;
+        try {
+          await this.restart(entry.id);
+          results.push({ id: entry.id, state: "running", action: "restarted" });
+        } catch {
+          results.push({ id: entry.id, state: "failed", action: "restart_failed" });
         }
+      } else {
+        results.push({ id: entry.id, state: entry.state, action: "none" });
       }
     }
     return results;
