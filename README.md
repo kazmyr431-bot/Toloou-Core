@@ -56,6 +56,10 @@ The module is available from `src/watchdog.mjs` and is covered by the test
 suite. Consumers register a component, periodically call `heartbeat(id)`, and
 inspect the returned snapshots with `inspect()`.
 
+## Runtime integration
+
+The HTTP server registers itself as the `http-api` component and starts the supervisor after the listener is ready. Continuous monitoring runs every 5 seconds by default and checks the server listener state. Configure `TOLOOU_MONITOR_INTERVAL_MS` and `TOLOOU_HEARTBEAT_TIMEOUT_MS` to tune monitoring. On SIGINT or SIGTERM, monitoring is stopped and supervised components are asked to stop before the HTTP server closes. This is an in-process lifecycle integration; it does not yet restart the Node.js process if the entire runtime exits.
+
 ## Component supervisor
 
 The `ComponentSupervisor` module manages the lifecycle of registered
