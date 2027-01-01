@@ -65,9 +65,11 @@ optional boolean `healthCheck()`. Lifecycle operations for a component are
 serialized, and each action has a configurable timeout (10 seconds by default).
 
 Health checks can trigger a controlled restart when `restartOnFailure` is
-enabled. Recovery is bounded by `maxRestarts` (2 by default); the supervisor
-does not enter an unbounded restart loop. Successful starts and health checks
-refresh the optional watchdog heartbeat. Status snapshots expose each
+enabled. Components without a custom `healthCheck()` are also monitored through
+the watchdog: a stale heartbeat marks the component degraded and can trigger a
+bounded restart. Recovery is limited by `maxRestarts` (2 by default); the
+supervisor does not enter an unbounded restart loop. Successful starts and
+health checks refresh the optional watchdog heartbeat. Status snapshots expose each
 component's state, restart count, last error, and update time.
 
 This first supervisor manages in-process adapters only. It does not launch
