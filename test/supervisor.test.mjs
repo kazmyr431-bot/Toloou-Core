@@ -81,7 +81,7 @@ test("recovers a component whose watchdog heartbeat becomes stale", async () => 
   let now = 20_000;
   const { ComponentWatchdog } = await import("../src/watchdog.mjs");
   const watchdog = new ComponentWatchdog({ timeoutMs: 1_000, now: () => now });
-  const item = component({ restartOnFailure: true, maxRestarts: 1 });
+  const item = component({ healthCheck: undefined, restartOnFailure: true, maxRestarts: 1 });
   const supervisor = new ComponentSupervisor({ watchdog, now: () => now });
   supervisor.register(item.spec);
   await supervisor.start("worker");
@@ -96,7 +96,7 @@ test("leaves stale components degraded when automatic recovery is disabled", asy
   let now = 20_000;
   const { ComponentWatchdog } = await import("../src/watchdog.mjs");
   const watchdog = new ComponentWatchdog({ timeoutMs: 1_000, now: () => now });
-  const item = component();
+  const item = component({ healthCheck: undefined });
   const supervisor = new ComponentSupervisor({ watchdog, now: () => now });
   supervisor.register(item.spec);
   await supervisor.start("worker");
