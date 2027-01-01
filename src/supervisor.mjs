@@ -7,6 +7,8 @@ export class ComponentSupervisor {
   #now;
   #watchdog;
   #actionTimeoutMs;
+  #monitorTimer = null;
+  #monitorRunning = false;
 
   constructor({ watchdog, now = () => Date.now(), actionTimeoutMs = 10_000 } = {}) {
     if (typeof now !== "function") throw new TypeError("now must be a function");
@@ -172,6 +174,34 @@ export class ComponentSupervisor {
       }
     }
     return results;
+  }
+
+  startMonitoring({ intervalMs = 5_000, onError = () => {} } = {}) {
+    if (!Number.isFinite(intervalMs) || intervalMs <= 0) {
+      throw new RangeError("intervalMs must be a positive finite number");
+    }
+    if (typeof onError !== "function") throw new TypeError("onError must be a function");
+    if (this.#monitorTimer) return false;
+    this.#monitorTimer = setInterval(async () => {
+      if (this.#monitorRunning) return;
+      this.#monitorRunning = true;
+      try {
+        await this.checkHealth();
+      } catch (error) {
+        try { onError(error); } catch { /* Keep the monitoring loop alive. */ }
+      } finally {
+        this.#monitorRunning = false;
+      }
+    }, intervalMs);
+    this.#monitorTimer.unref?.();
+    return true;
+  }
+
+  stopMonitoring() {
+    if (!this.#monitorTimer) return false;
+    clearInterval(this.#monitorTimer);
+    this.#monitorTimer = null;
+    return true;
   }
 
   getStatus(id) {
