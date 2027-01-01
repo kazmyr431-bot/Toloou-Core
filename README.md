@@ -43,6 +43,19 @@ multi-process coordination and encrypted-at-rest storage are future work.
 Keep the service bound to localhost unless a separately reviewed deployment
 boundary is added.
 
+## Component watchdog
+
+The `ComponentWatchdog` module tracks registered components by heartbeat.
+Components are healthy through the configured timeout (30 seconds by default)
+and become stale after that deadline. A new heartbeat restores healthy status;
+components can also be unregistered. The watchdog reports health only: it does
+not restart processes or execute repair actions. Those recovery decisions
+belong to a supervisor policy layer that will be added separately.
+
+The module is available from `src/watchdog.mjs` and is covered by the test
+suite. Consumers register a component, periodically call `heartbeat(id)`, and
+inspect the returned snapshots with `inspect()`.
+
 ## Verify
 
 ```sh
