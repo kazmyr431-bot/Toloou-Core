@@ -2,7 +2,8 @@
 
 The independent core runtime for **Toloou**. It currently provides a small,
 dependency-free Node.js service, component health reporting, durable local
-JSON state storage, and bearer-token protection for state endpoints.
+JSON state storage, bearer-token protection, component supervision, and a
+deterministic in-process task scheduler.
 
 ## Requirements
 
@@ -43,45 +44,47 @@ multi-process coordination and encrypted-at-rest storage are future work.
 Keep the service bound to localhost unless a separately reviewed deployment
 boundary is added.
 
-## Component watchdog
+## Component watchdog and supervisor
 
-The `ComponentWatchdog` module tracks registered components by heartbeat.
-Components are healthy through the configured timeout (30 seconds by default)
-and become stale after that deadline. A new heartbeat restores healthy status;
-components can also be unregistered. The watchdog reports health only: it does
-not restart processes or execute repair actions. Those recovery decisions
-belong to a supervisor policy layer that will be added separately.
+The `ComponentWatchdog` tracks registered components by heartbeat and marks
+them stale after the configured timeout. It reports health only; it does not
+restart processes or execute repair actions.
 
-The module is available from `src/watchdog.mjs` and is covered by the test
-suite. Consumers register a component, periodically call `heartbeat(id)`, and
-inspect the returned snapshots with `inspect()`.
+The `ComponentSupervisor` manages registered in-process components through
+`start`, `stop`, `restart`, `startAll`, and `stopAll`. Lifecycle
+operations are serialized and bounded by action timeouts. Health checks can
+trigger controlled restarts, limited by `maxRestarts`. Continuous monitoring
+runs through `startMonitoring({ intervalMs })`; overlapping ticks are
+skipped. The HTTP server is registered as `http-api` and the supervisor is
+started after the listener is ready. SIGINT and SIGTERM stop monitoring and
+supervised components before closing the listener. This does not yet restart
+the Node.js process if the entire runtime exits.
 
-## Runtime integration
+## Task scheduler
 
-The HTTP server registers itself as the `http-api` component and starts the supervisor after the listener is ready. Continuous monitoring runs every 5 seconds by default and checks the server listener state. Configure `TOLOOU_MONITOR_INTERVAL_MS` and `TOLOOU_HEARTBEAT_TIMEOUT_MS` to tune monitoring. On SIGINT or SIGTERM, monitoring is stopped and supervised components are asked to stop before the HTTP server closes. This is an in-process lifecycle integration; it does not yet restart the Node.js process if the entire runtime exits.
+`TaskScheduler` in `src/scheduler.mjs` provides deterministic in-process
+task execution. It supports one-shot tasks (`scheduleOnce`) and repeating
+tasks (`scheduleInterval`), with pause, resume, cancel, status snapshots,
+and failure recording. Inject a clock with `new TaskScheduler({ now })`
+for deterministic tests. The host calls `await scheduler.tick()` to execute
+tasks that are due; the scheduler intentionally does not create its own
+background timer yet. Each tick awaits due tasks in order, so one scheduler
+instance does not overlap its own task dispatch. Failed tasks are marked
+failed and require an explicit new registration or future recovery policy.
 
-## Component supervisor
+Example:
 
-The `ComponentSupervisor` module manages the lifecycle of registered
-in-process components through `start`, `stop`, `restart`, `startAll`,
-and `stopAll`. Each component exposes `start()` and `stop()`, with an
-optional boolean `healthCheck()`. Lifecycle operations for a component are
-serialized, and each action has a configurable timeout (10 seconds by default).
+```js
+import { TaskScheduler } from "./src/scheduler.mjs";
 
-Health checks can trigger a controlled restart when `restartOnFailure` is
-enabled. Components without a custom `healthCheck()` are also monitored through
-the watchdog: a stale heartbeat marks the component degraded and can trigger a
-bounded restart. Recovery is limited by `maxRestarts` (2 by default); the
-supervisor does not enter an unbounded restart loop. Successful starts and
-health checks refresh the optional watchdog heartbeat. Status snapshots expose each
-component's state, restart count, last error, and update time.
-
-Call `startMonitoring({ intervalMs })` to run health checks continuously. Overlapping ticks are skipped; `stopMonitoring()` ends the loop. The timer is unreferenced so it does not keep an otherwise idle Node.js process alive.
-
-This first supervisor manages in-process adapters only. It does not launch
-operating-system processes, run shell commands, or guarantee cancellation of
-an underlying operation that ignores its timeout. External process isolation
-and durable recovery policy remain separate future capabilities.
+const scheduler = new TaskScheduler();
+scheduler.scheduleOnce({
+  id: "daily-maintenance",
+  runAt: Date.now() + 60_000,
+  run: async () => { /* maintenance work */ }
+});
+await scheduler.tick();
+```
 
 ## Verify
 
@@ -92,6 +95,8 @@ npm run check
 
 ## Current scope
 
-This is an early executable foundation, not the complete product. Storage,
-agent runtime, scheduler, guard and integrations will be developed as
-independent components with their own tests and health reporting.
+This is an executable foundation, not the complete product. The scheduler is
+currently an explicit-tick engine and is not yet wired into the server's
+background lifecycle. Persistent schedules, distributed coordination,
+retry/backoff policy, agent runtime, guard and external integrations remain
+future capabilities.
