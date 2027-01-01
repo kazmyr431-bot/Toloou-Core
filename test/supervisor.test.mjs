@@ -106,3 +106,17 @@ test("leaves stale components degraded when automatic recovery is disabled", asy
   assert.equal(supervisor.getStatus("worker").lastError, "Heartbeat became stale");
   assert.deepEqual(item.calls, ["start"]);
 });
+
+test("starts and stops periodic health monitoring idempotently", () => {
+  const supervisor = new ComponentSupervisor();
+  assert.equal(supervisor.startMonitoring({ intervalMs: 100 }), true);
+  assert.equal(supervisor.startMonitoring({ intervalMs: 100 }), false);
+  assert.equal(supervisor.stopMonitoring(), true);
+  assert.equal(supervisor.stopMonitoring(), false);
+});
+
+test("validates monitoring interval and error handler", () => {
+  const supervisor = new ComponentSupervisor();
+  assert.throws(() => supervisor.startMonitoring({ intervalMs: 0 }), /intervalMs/);
+  assert.throws(() => supervisor.startMonitoring({ onError: true }), /onError/);
+});
