@@ -2,6 +2,8 @@ import { createServer } from "node:http";
 import { JsonStateStore } from "./state-store.mjs";
 import { buildHealthReport } from "./health.mjs";
 import { isAuthConfigured, isAuthorized } from "./auth.mjs";
+import { ComponentWatchdog } from "./watchdog.mjs";
+import { ComponentSupervisor } from "./supervisor.mjs";
 
 const host = process.env.TOLOOU_HOST ?? "127.0.0.1";
 const port = Number.parseInt(process.env.PORT ?? "3000", 10);
@@ -9,6 +11,11 @@ const store = new JsonStateStore(
   process.env.TOLOOU_STATE_FILE ?? "./data/state.json"
 );
 const apiToken = process.env.TOLOOU_API_TOKEN;
+const watchdog = new ComponentWatchdog({
+  timeoutMs: Number.parseInt(process.env.TOLOOU_HEARTBEAT_TIMEOUT_MS ?? "30000", 10)
+});
+const supervisor = new ComponentSupervisor({ watchdog });
+
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error("PORT must be an integer between 1 and 65535");
@@ -86,12 +93,32 @@ const server = createServer(async (request, response) => {
   }
 });
 
-server.listen(port, host, () => {
-  console.log(`Toloou Core listening on http://${host}:${port}`);
+supervisor.register({
+  id: "http-api",
+  start: async () => {},
+  stop: async () => {},
+  healthCheck: () => server.listening,
+  restartOnFailure: false
 });
 
-function shutdown(signal) {
+server.listen(port, host, async () => {
+  try {
+    await supervisor.start("http-api");
+    supervisor.startMonitoring({
+      intervalMs: Number.parseInt(process.env.TOLOOU_MONITOR_INTERVAL_MS ?? "5000", 10),
+      onError: error => console.error("Supervisor monitoring error:", error)
+    });
+    console.log(`Toloou Core listening on http://${host}:${port}`);
+  } catch (error) {
+    console.error("Supervisor could not start the HTTP API component:", error);
+    server.close(() => { process.exitCode = 1; });
+  }
+});
+
+async function shutdown(signal) {
   console.log(`Received ${signal}; shutting down.`);
+  supervisor.stopMonitoring();
+  await supervisor.stopAll();
   server.close((error) => {
     if (error) {
       console.error(error);
