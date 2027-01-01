@@ -1,8 +1,8 @@
 # Toloou Core
 
-The independent core runtime for **Toloou**. The project starts with a small,
-dependency-free Node.js service so its behavior can be tested before additional
-subsystems are introduced.
+The independent core runtime for **Toloou**. It currently provides a small,
+dependency-free Node.js service, component health reporting, and durable local
+JSON state storage.
 
 ## Requirements
 
@@ -15,13 +15,22 @@ subsystems are introduced.
 npm start
 ```
 
-The service listens on `http://127.0.0.1:3000` by default.
-Set `PORT` to change the port, or `TOLOOU_HOST` to change the bind address.
+The service listens on `http://127.0.0.1:3000` by default. Set `PORT` to
+change the port, `TOLOOU_HOST` to change the bind address, or
+`TOLOOU_STATE_FILE` to select the state file (default: `./data/state.json`).
 
-## Health endpoint
+## API
 
-`GET /health` returns the core health report, including an independent status
-and score for each registered component.
+- `GET /health` — component-oriented health report.
+- `GET /state` — read persisted state.
+- `PUT /state` — replace state using JSON shaped as
+  `{"data":{"your":"values"}}`. Request bodies are limited to 1 MiB.
+
+The state file is versioned and written using a temporary file followed by an
+atomic rename. It is intended for the initial single-process core; concurrent
+multi-process coordination and encrypted-at-rest storage are future work.
+Keep the service bound to localhost unless an authenticated deployment
+boundary is added.
 
 ## Verify
 
@@ -32,7 +41,6 @@ npm run check
 
 ## Current scope
 
-This is the first executable vertical slice, not the complete product. The
-health model is intentionally component-oriented so future services (storage,
-agent runtime, scheduler, guard and integrations) can report their own health
-without being hidden by a single aggregate score.
+This is an early executable foundation, not the complete product. Storage,
+agent runtime, scheduler, guard and integrations will be developed as
+independent components with their own tests and health reporting.
