@@ -1,12 +1,14 @@
 import { createServer } from "node:http";
 import { JsonStateStore } from "./state-store.mjs";
 import { buildHealthReport } from "./health.mjs";
+import { isAuthConfigured, isAuthorized } from "./auth.mjs";
 
 const host = process.env.TOLOOU_HOST ?? "127.0.0.1";
 const port = Number.parseInt(process.env.PORT ?? "3000", 10);
 const store = new JsonStateStore(
   process.env.TOLOOU_STATE_FILE ?? "./data/state.json"
 );
+const apiToken = process.env.TOLOOU_API_TOKEN;
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error("PORT must be an integer between 1 and 65535");
@@ -45,12 +47,25 @@ const server = createServer(async (request, response) => {
       return;
     }
 
-    if (request.method === "GET" && request.url === "/state") {
-      sendJson(response, 200, await store.read());
-      return;
-    }
+    if ((request.method === "GET" || request.method === "PUT") &&
+        request.url === "/state") {
+      if (!isAuthConfigured(apiToken)) {
+        sendJson(response, 503, {
+          error: "auth_not_configured",
+          message: "Set TOLOOU_API_TOKEN to a random secret of at least 32 bytes"
+        });
+        return;
+      }
+      if (!isAuthorized(request.headers.authorization, apiToken)) {
+        sendJson(response, 401, { error: "unauthorized" });
+        return;
+      }
 
-    if (request.method === "PUT" && request.url === "/state") {
+      if (request.method === "GET") {
+        sendJson(response, 200, await store.read());
+        return;
+      }
+
       const body = await readJsonBody(request);
       if (!body || typeof body !== "object" || Array.isArray(body) ||
           !body.data || typeof body.data !== "object" || Array.isArray(body.data)) {
