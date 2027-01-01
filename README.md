@@ -56,6 +56,25 @@ The module is available from `src/watchdog.mjs` and is covered by the test
 suite. Consumers register a component, periodically call `heartbeat(id)`, and
 inspect the returned snapshots with `inspect()`.
 
+## Component supervisor
+
+The `ComponentSupervisor` module manages the lifecycle of registered
+in-process components through `start`, `stop`, `restart`, `startAll`,
+and `stopAll`. Each component exposes `start()` and `stop()`, with an
+optional boolean `healthCheck()`. Lifecycle operations for a component are
+serialized, and each action has a configurable timeout (10 seconds by default).
+
+Health checks can trigger a controlled restart when `restartOnFailure` is
+enabled. Recovery is bounded by `maxRestarts` (2 by default); the supervisor
+does not enter an unbounded restart loop. Successful starts and health checks
+refresh the optional watchdog heartbeat. Status snapshots expose each
+component's state, restart count, last error, and update time.
+
+This first supervisor manages in-process adapters only. It does not launch
+operating-system processes, run shell commands, or guarantee cancellation of
+an underlying operation that ignores its timeout. External process isolation
+and durable recovery policy remain separate future capabilities.
+
 ## Verify
 
 ```sh
