@@ -72,6 +72,8 @@ supervisor does not enter an unbounded restart loop. Successful starts and
 health checks refresh the optional watchdog heartbeat. Status snapshots expose each
 component's state, restart count, last error, and update time.
 
+Call `startMonitoring({ intervalMs })` to run health checks continuously. Overlapping ticks are skipped; `stopMonitoring()` ends the loop. The timer is unreferenced so it does not keep an otherwise idle Node.js process alive.
+
 This first supervisor manages in-process adapters only. It does not launch
 operating-system processes, run shell commands, or guarantee cancellation of
 an underlying operation that ignores its timeout. External process isolation
