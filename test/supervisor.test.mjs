@@ -76,3 +76,33 @@ test("validates registrations and unknown ids", () => {
   assert.throws(() => supervisor.register({ id: "x", start() {}, stop() {}, maxRestarts: -1 }), /maxRestarts/);
   assert.throws(() => supervisor.getStatus("missing"), /Unknown component/);
 });
+
+test("recovers a component whose watchdog heartbeat becomes stale", async () => {
+  let now = 20_000;
+  const { ComponentWatchdog } = await import("../src/watchdog.mjs");
+  const watchdog = new ComponentWatchdog({ timeoutMs: 1_000, now: () => now });
+  const item = component({ restartOnFailure: true, maxRestarts: 1 });
+  const supervisor = new ComponentSupervisor({ watchdog, now: () => now });
+  supervisor.register(item.spec);
+  await supervisor.start("worker");
+  now += 1_001;
+  const result = await supervisor.checkHealth();
+  assert.deepEqual(result, [{ id: "worker", state: "running", action: "restarted" }]);
+  assert.deepEqual(item.calls, ["start", "stop", "start"]);
+  assert.equal(watchdog.inspect()[0].state, "healthy");
+});
+
+test("leaves stale components degraded when automatic recovery is disabled", async () => {
+  let now = 20_000;
+  const { ComponentWatchdog } = await import("../src/watchdog.mjs");
+  const watchdog = new ComponentWatchdog({ timeoutMs: 1_000, now: () => now });
+  const item = component();
+  const supervisor = new ComponentSupervisor({ watchdog, now: () => now });
+  supervisor.register(item.spec);
+  await supervisor.start("worker");
+  now += 1_001;
+  const result = await supervisor.checkHealth();
+  assert.deepEqual(result, [{ id: "worker", state: "degraded", action: "none" }]);
+  assert.equal(supervisor.getStatus("worker").lastError, "Heartbeat became stale");
+  assert.deepEqual(item.calls, ["start"]);
+});
