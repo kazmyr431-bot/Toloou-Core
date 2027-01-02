@@ -57,7 +57,7 @@ async function readJsonBody(request) {
 const server = createServer(async (request, response) => {
   try {
     if (request.method === "GET" && request.url === "/health") {
-      sendJson(response, 200, buildHealthReport());
+      sendJson(response, 200, buildHealthReport({ supervisor, watchdog }));
       return;
     }
 
