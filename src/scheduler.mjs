@@ -173,7 +173,6 @@ export class TaskScheduler {
         controller.abort(new Error("Task execution timed out"));
         reject(new Error(`Task execution timed out after ${task.executionTimeoutMs} ms`));
       }, task.executionTimeoutMs);
-      timer.unref?.();
     });
     try { return await Promise.race([Promise.resolve().then(() => task.run(context)), timeout]); }
     finally { clearTimeout(timer); }
