@@ -20,7 +20,7 @@ export class ComponentSupervisor {
     this.#actionTimeoutMs = actionTimeoutMs;
   }
 
-  register({ id, start, stop, healthCheck, restartOnFailure = false, maxRestarts = 2, heartbeatRequired = false }) {
+  register({ id, start, stop, healthCheck, restartOnFailure = false, maxRestarts = 2, heartbeatRequired = false, restartDelayMs = 1_000, restartBackoffMultiplier = 2, maxRestartDelayMs = 60_000 }) {
     if (typeof id !== "string" || !id.trim()) throw new TypeError("id must be a non-empty string");
     if (this.#entries.has(id)) throw new Error(`Component already registered: ${id}`);
     if (typeof start !== "function" || typeof stop !== "function") {
