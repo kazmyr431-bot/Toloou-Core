@@ -58,15 +58,15 @@ export class TaskScheduler {
     return true;
   }
 
-  async scheduleOnce({ id, runAt, handler, payload, run, maxRetries = 0, retryDelayMs = 1_000, backoffMultiplier = 2, maxRetryDelayMs = 60_000 }) {
-    const task = this.#add({ id, dueAt: runAt, intervalMs: null, handler, payload, run, maxRetries, retryDelayMs, backoffMultiplier, maxRetryDelayMs });
+  async scheduleOnce({ id, runAt, handler, payload, run, maxRetries = 0, retryDelayMs = 1_000, backoffMultiplier = 2, maxRetryDelayMs = 60_000, executionTimeoutMs = 0 }) {
+    const task = this.#add({ id, dueAt: runAt, intervalMs: null, handler, payload, run, maxRetries, retryDelayMs, backoffMultiplier, maxRetryDelayMs, executionTimeoutMs });
     await this.#persist();
     return this.#snapshot(task);
   }
 
-  async scheduleInterval({ id, intervalMs, handler, payload, run, startAt = this.#now() + intervalMs, maxRetries = 0, retryDelayMs = 1_000, backoffMultiplier = 2, maxRetryDelayMs = 60_000 }) {
+  async scheduleInterval({ id, intervalMs, handler, payload, run, startAt = this.#now() + intervalMs, maxRetries = 0, retryDelayMs = 1_000, backoffMultiplier = 2, maxRetryDelayMs = 60_000, executionTimeoutMs = 0 }) {
     if (!Number.isFinite(intervalMs) || intervalMs <= 0) throw new RangeError("intervalMs must be a positive finite number");
-    const task = this.#add({ id, dueAt: startAt, intervalMs, handler, payload, run, maxRetries, retryDelayMs, backoffMultiplier, maxRetryDelayMs });
+    const task = this.#add({ id, dueAt: startAt, intervalMs, handler, payload, run, maxRetries, retryDelayMs, backoffMultiplier, maxRetryDelayMs, executionTimeoutMs });
     await this.#persist();
     return this.#snapshot(task);
   }
@@ -144,7 +144,7 @@ export class TaskScheduler {
       await this.#persist();
       task.attempts += 1;
       try {
-        await task.run({ id: task.id, scheduledAt: task.dueAt, now: this.#now(), payload: task.payload });
+        await this.#execute(task);
         task.lastError = null;
         if (task.intervalMs === null) task.state = "completed";
         else { task.dueAt = Math.max(task.dueAt + task.intervalMs, this.#now()); task.state = "scheduled"; task.attempts = 0; }
@@ -163,16 +163,33 @@ export class TaskScheduler {
     return results;
   }
 
+  async #execute(task) {
+    const controller = new AbortController();
+    const context = { id: task.id, scheduledAt: task.dueAt, now: this.#now(), payload: task.payload, signal: controller.signal };
+    if (task.executionTimeoutMs === 0) return task.run(context);
+    let timer;
+    const timeout = new Promise((resolve, reject) => {
+      timer = setTimeout(() => {
+        controller.abort(new Error("Task execution timed out"));
+        reject(new Error(`Task execution timed out after ${task.executionTimeoutMs} ms`));
+      }, task.executionTimeoutMs);
+      timer.unref?.();
+    });
+    try { return await Promise.race([Promise.resolve().then(() => task.run(context)), timeout]); }
+    finally { clearTimeout(timer); }
+  }
+
   #validateRetryPolicy(options) {
-    const { maxRetries = 0, retryDelayMs = 1_000, backoffMultiplier = 2, maxRetryDelayMs = 60_000 } = options;
+    const { maxRetries = 0, retryDelayMs = 1_000, backoffMultiplier = 2, maxRetryDelayMs = 60_000, executionTimeoutMs = 0 } = options;
     if (!Number.isInteger(maxRetries) || maxRetries < 0) throw new RangeError("maxRetries must be a non-negative integer");
     if (!Number.isFinite(retryDelayMs) || retryDelayMs < 0) throw new RangeError("retryDelayMs must be a non-negative finite number");
     if (!Number.isFinite(backoffMultiplier) || backoffMultiplier < 1) throw new RangeError("backoffMultiplier must be a finite number >= 1");
     if (!Number.isFinite(maxRetryDelayMs) || maxRetryDelayMs < retryDelayMs) throw new RangeError("maxRetryDelayMs must be finite and >= retryDelayMs");
-    return { maxRetries, retryDelayMs, backoffMultiplier, maxRetryDelayMs };
+    if (!Number.isFinite(executionTimeoutMs) || executionTimeoutMs < 0) throw new RangeError("executionTimeoutMs must be a non-negative finite number");
+    return { maxRetries, retryDelayMs, backoffMultiplier, maxRetryDelayMs, executionTimeoutMs };
   }
 
-  #add({ id, dueAt, intervalMs, handler, payload, run, maxRetries, retryDelayMs, backoffMultiplier, maxRetryDelayMs }) {
+  #add({ id, dueAt, intervalMs, handler, payload, run, maxRetries, retryDelayMs, backoffMultiplier, maxRetryDelayMs, executionTimeoutMs }) {
     const taskId = id ?? `task-${++this.#nextId}`;
     if (typeof taskId !== "string" || !taskId.trim()) throw new TypeError("id must be a non-empty string");
     if (this.#tasks.has(taskId)) throw new Error(`Task already exists: ${taskId}`);
@@ -184,7 +201,7 @@ export class TaskScheduler {
       callback = this.#handlers.get(handler);
     }
     if (typeof callback !== "function") throw new TypeError("run or a registered handler is required");
-    const policy = this.#validateRetryPolicy({ maxRetries, retryDelayMs, backoffMultiplier, maxRetryDelayMs });
+    const policy = this.#validateRetryPolicy({ maxRetries, retryDelayMs, backoffMultiplier, maxRetryDelayMs, executionTimeoutMs });
     const task = { id: taskId, dueAt, intervalMs, handlerName: handler ?? null, payload, run: callback,
       state: "scheduled", lastError: null, updatedAt: this.#now(), attempts: 0, ...policy };
     this.#tasks.set(taskId, task);
@@ -198,7 +215,7 @@ export class TaskScheduler {
       id: task.id, dueAt: task.dueAt, intervalMs: task.intervalMs, handler: task.handlerName,
       payload: task.payload, state: task.state, lastError: task.lastError, attempts: task.attempts,
       maxRetries: task.maxRetries, retryDelayMs: task.retryDelayMs,
-      backoffMultiplier: task.backoffMultiplier, maxRetryDelayMs: task.maxRetryDelayMs
+      backoffMultiplier: task.backoffMultiplier, maxRetryDelayMs: task.maxRetryDelayMs, executionTimeoutMs: task.executionTimeoutMs, executionTimeoutMs: task.executionTimeoutMs
     }));
     await this.#store.save(records);
   }
