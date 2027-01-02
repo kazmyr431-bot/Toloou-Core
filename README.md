@@ -104,8 +104,9 @@ components. Configure the schedule file with `TOLOOU_SCHEDULE_FILE`
 registered in application code before scheduler initialization. The runtime
 currently registers a built-in `system.health-report` handler.
 
-Persistence is local and single-process; distributed locking, retry/backoff,
-dead-letter handling and multi-node scheduling remain future work.
+Failed tasks support bounded retries with configurable exponential backoff. Set `maxRetries`, `retryDelayMs`, `backoffMultiplier`, and `maxRetryDelayMs` per task; defaults are 0, 1000 ms, 2, and 60000 ms. Exhausted tasks enter the `dead-letter` state and are exposed by `getDeadLetters()`. Call `retry(id)` to reset the attempt counter and schedule a dead-letter task immediately. Retry policy, attempt count, last error and dead-letter state are persisted across restarts. Repeating tasks reset their attempt counter after a successful run.
+
+Persistence is local and single-process; distributed locking and multi-node scheduling remain future work.
 
 ## Verify
 
