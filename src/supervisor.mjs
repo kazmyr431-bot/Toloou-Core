@@ -177,7 +177,7 @@ export class ComponentSupervisor {
       entry.lastError = failure ?? "Health check failed";
       if (entry.restartOnFailure && entry.restartCount < entry.maxRestarts) {
         if (this.#now() < entry.nextRestartAt) {
-          results.push({ id: entry.id, state: "degraded", action: "restart_deferred", nextRestartAt: new Date(entry.nextRestartAt).toISOString() });
+          results.push({ id: entry.id, state: "degraded", action: "restart_deferred" });
           continue;
         }
         entry.restartCount += 1;
