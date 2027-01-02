@@ -62,7 +62,8 @@ const server = createServer(async (request, response) => {
     }
 
     if (["GET", "POST"].includes(request.method) &&
-        ["/scheduler", "/scheduler/pause", "/scheduler/resume", "/components"].includes(request.url)) {
+        ["/scheduler", "/scheduler/pause", "/scheduler/resume", "/components"].includes(request.url) ||
+        (request.method === "POST" && request.url === "/components/heartbeat")) {
       if (!isAuthConfigured(apiToken)) {
         sendJson(response, 503, { error: "auth_not_configured" });
         return;
@@ -77,6 +78,19 @@ const server = createServer(async (request, response) => {
           paused: scheduler.isPaused,
           tasks: scheduler.getStatuses()
         });
+        return;
+      }
+      if (request.method === "POST" && request.url === "/components/heartbeat") {
+        const body = await readJsonBody(request);
+        if (!body || typeof body.componentId !== "string" || !body.componentId.trim()) {
+          sendJson(response, 400, { error: "invalid_component_id" });
+          return;
+        }
+        if (!watchdog.heartbeat(body.componentId)) {
+          sendJson(response, 404, { error: "unknown_component" });
+          return;
+        }
+        sendJson(response, 200, { componentId: body.componentId, accepted: true });
         return;
       }
       if (request.method === "GET" && request.url === "/components") {
