@@ -149,7 +149,7 @@ export class ComponentSupervisor {
       (this.#watchdog?.inspect() ?? []).map(item => [item.id, item.state])
     );
     for (const entry of this.#entries.values()) {
-      if (entry.state !== "running") continue;
+      if (entry.state !== "running" && !(entry.state === "degraded" && entry.restartOnFailure && entry.restartCount < entry.maxRestarts)) continue;
       let healthy = true;
       let failure = null;
       if (entry.heartbeatRequired && heartbeatStates.get(entry.id) === "stale") {
@@ -167,6 +167,8 @@ export class ComponentSupervisor {
         failure = "Heartbeat became stale";
       }
       if (healthy) {
+        entry.state = "running";
+        entry.lastError = null;
         entry.nextRestartAt = 0;
         if (!entry.heartbeatRequired) this.#watchdog?.heartbeat(entry.id);
         results.push({ id: entry.id, state: "healthy", action: "none" });
