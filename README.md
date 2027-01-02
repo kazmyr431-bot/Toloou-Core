@@ -29,7 +29,7 @@ change the port, `TOLOOU_HOST` to change the bind address, or
 - `GET /health` — public component-oriented health report.
 - `GET /state` — read persisted state; requires a bearer token.
 - `GET /scheduler` — inspect scheduler-wide pause state and task snapshots; requires a bearer token.
-- `GET /components` — inspect supervised component lifecycle states and heartbeat snapshots; requires a bearer token.
+- `GET /components` — inspect supervised component lifecycle states and heartbeat snapshots; requires a bearer token.\n- `POST /components/heartbeat` — submit a component heartbeat using JSON `{ "componentId": "worker-id" }`; requires a bearer token and returns 404 for unknown components.
 - `POST /scheduler/pause` — persistently pause scheduler dispatch; requires a bearer token.
 - `POST /scheduler/resume` — resume scheduler dispatch; requires a bearer token.
 - `PUT /state` — replace state using JSON shaped as
