@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { JsonStateStore } from "./state-store.mjs";
+import { PersistentTaskStore } from "./scheduler-store.mjs";
 import { buildHealthReport } from "./health.mjs";
 import { isAuthConfigured, isAuthorized } from "./auth.mjs";
 import { ComponentWatchdog } from "./watchdog.mjs";
@@ -16,7 +17,12 @@ const watchdog = new ComponentWatchdog({
   timeoutMs: Number.parseInt(process.env.TOLOOU_HEARTBEAT_TIMEOUT_MS ?? "30000", 10)
 });
 const supervisor = new ComponentSupervisor({ watchdog });
-const scheduler = new TaskScheduler();
+const scheduler = new TaskScheduler({
+  store: new PersistentTaskStore(
+    process.env.TOLOOU_SCHEDULE_FILE ?? "./data/schedules.json"
+  )
+});
+scheduler.registerHandler("system.health-report", async () => buildHealthReport());
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error("PORT must be an integer between 1 and 65535");
@@ -116,6 +122,7 @@ supervisor.register({
 
 server.listen(port, host, async () => {
   try {
+    await scheduler.initialize();
     await supervisor.startAll();
     supervisor.startMonitoring({
       intervalMs: Number.parseInt(process.env.TOLOOU_MONITOR_INTERVAL_MS ?? "5000", 10),
