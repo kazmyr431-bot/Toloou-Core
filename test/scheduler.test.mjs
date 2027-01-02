@@ -127,6 +127,33 @@ test("persists bulk pause and resume state for named tasks", async () => {
   }
 });
 
+test("scheduler-wide pause blocks new tasks and survives restart", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "toloou-scheduler-"));
+  try {
+    const path = join(directory, "schedules.json");
+    const first = new TaskScheduler({ now: () => 100, store: new PersistentTaskStore(path) });
+    first.registerHandler("work", () => {});
+    await first.initialize();
+    assert.equal(await first.pauseAll(), 0);
+    assert.equal(first.isPaused, true);
+    await first.scheduleOnce({ id: "created-during-pause", runAt: 100, handler: "work" });
+    assert.equal(first.getStatus("created-during-pause").state, "paused");
+    assert.deepEqual(await first.tick(), []);
+
+    const second = new TaskScheduler({ now: () => 100, store: new PersistentTaskStore(path) });
+    second.registerHandler("work", () => {});
+    await second.initialize();
+    assert.equal(second.isPaused, true);
+    assert.equal(second.getStatus("created-during-pause").state, "paused");
+    assert.deepEqual(await second.tick(), []);
+    assert.equal(await second.resumeAll(), 1);
+    assert.equal(second.isPaused, false);
+    assert.equal((await second.tick())[0].state, "completed");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("cancels a running task through its AbortSignal without retrying it", async () => {
   const scheduler = new TaskScheduler({ now: () => 100 });
   let started;
