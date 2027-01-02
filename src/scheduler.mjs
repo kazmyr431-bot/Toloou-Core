@@ -215,7 +215,7 @@ export class TaskScheduler {
       id: task.id, dueAt: task.dueAt, intervalMs: task.intervalMs, handler: task.handlerName,
       payload: task.payload, state: task.state, lastError: task.lastError, attempts: task.attempts,
       maxRetries: task.maxRetries, retryDelayMs: task.retryDelayMs,
-      backoffMultiplier: task.backoffMultiplier, maxRetryDelayMs: task.maxRetryDelayMs, executionTimeoutMs: task.executionTimeoutMs, executionTimeoutMs: task.executionTimeoutMs
+      backoffMultiplier: task.backoffMultiplier, maxRetryDelayMs: task.maxRetryDelayMs, executionTimeoutMs: task.executionTimeoutMs
     }));
     await this.#store.save(records);
   }
@@ -231,6 +231,6 @@ export class TaskScheduler {
       handler: task.handlerName, payload: task.payload, lastError: task.lastError,
       attempts: task.attempts, maxRetries: task.maxRetries, retryDelayMs: task.retryDelayMs,
       backoffMultiplier: task.backoffMultiplier, maxRetryDelayMs: task.maxRetryDelayMs,
-      updatedAt: new Date(task.updatedAt).toISOString() };
+      executionTimeoutMs: task.executionTimeoutMs, updatedAt: new Date(task.updatedAt).toISOString() };
   }
 }
