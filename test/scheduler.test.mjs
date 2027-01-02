@@ -81,6 +81,44 @@ test("rejects invalid and duplicate task registrations", async () => {
   await assert.rejects(() => scheduler.scheduleOnce({ id: "x", runAt: 2, run() {} }), /already exists/);
 });
 
+test("cancels a running task through its AbortSignal without retrying it", async () => {
+  const scheduler = new TaskScheduler({ now: () => 100 });
+  let started;
+  const didStart = new Promise(resolve => { started = resolve; });
+  await scheduler.scheduleOnce({
+    id: "cancel-running",
+    run: ({ signal }) => new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      started();
+    }),
+    runAt: 100,
+    maxRetries: 3
+  });
+  const tick = scheduler.tick();
+  await didStart;
+  assert.equal(await scheduler.cancel("cancel-running"), true);
+  const [result] = await tick;
+  assert.equal(result.state, "cancelled");
+  assert.equal(result.attempts, 1);
+  assert.equal(await scheduler.cancel("cancel-running"), false);
+});
+
+test("recovers a persisted cancellation request as cancelled", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "toloou-scheduler-"));
+  try {
+    const store = new PersistentTaskStore(join(directory, "schedules.json"));
+    await store.save([{ id: "cancel-on-restart", dueAt: 1, intervalMs: null, handler: "work",
+      payload: null, state: "cancelling", attempts: 1, maxRetries: 2 }]);
+    const scheduler = new TaskScheduler({ store });
+    scheduler.registerHandler("work", () => { throw new Error("must not run"); });
+    await scheduler.initialize();
+    assert.equal(scheduler.getStatus("cancel-on-restart").state, "cancelled");
+    assert.deepEqual(await scheduler.tick(), []);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("graceful shutdown stops the loop and drains the active tick", async () => {
   const scheduler = new TaskScheduler({ now: () => 100 });
   let finish;
