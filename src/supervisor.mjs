@@ -20,7 +20,7 @@ export class ComponentSupervisor {
     this.#actionTimeoutMs = actionTimeoutMs;
   }
 
-  register({ id, start, stop, healthCheck, restartOnFailure = false, maxRestarts = 2 }) {
+  register({ id, start, stop, healthCheck, restartOnFailure = false, maxRestarts = 2, heartbeatRequired = false }) {
     if (typeof id !== "string" || !id.trim()) throw new TypeError("id must be a non-empty string");
     if (this.#entries.has(id)) throw new Error(`Component already registered: ${id}`);
     if (typeof start !== "function" || typeof stop !== "function") {
@@ -33,7 +33,7 @@ export class ComponentSupervisor {
       throw new RangeError("maxRestarts must be a non-negative integer");
     }
     const entry = {
-      id, start, stop, healthCheck, restartOnFailure, maxRestarts,
+      id, start, stop, healthCheck, restartOnFailure, maxRestarts, heartbeatRequired,
       restartCount: 0, state: "stopped", operation: Promise.resolve(),
       lastError: null, updatedAt: this.#now()
     };
@@ -142,19 +142,22 @@ export class ComponentSupervisor {
       if (entry.state !== "running") continue;
       let healthy = true;
       let failure = null;
-      if (entry.healthCheck) {
+      if (entry.heartbeatRequired && heartbeatStates.get(entry.id) === "stale") {
+        healthy = false;
+        failure = "Heartbeat became stale";
+      } else if (entry.healthCheck) {
         try {
           healthy = (await this.#withTimeout(entry.healthCheck(), `health check ${entry.id}`)) === true;
         } catch (error) {
           healthy = false;
           failure = this.#message(error);
         }
-      } else if (this.#watchdog && heartbeatStates.get(entry.id) === "stale") {
+      } else if (!entry.heartbeatRequired && !entry.healthCheck && this.#watchdog && heartbeatStates.get(entry.id) === "stale") {
         healthy = false;
         failure = "Heartbeat became stale";
       }
       if (healthy) {
-        this.#watchdog?.heartbeat(entry.id);
+        if (!entry.heartbeatRequired) this.#watchdog?.heartbeat(entry.id);
         results.push({ id: entry.id, state: "healthy", action: "none" });
         continue;
       }
