@@ -120,3 +120,19 @@ test("validates monitoring interval and error handler", () => {
   assert.throws(() => supervisor.startMonitoring({ intervalMs: 0 }), /intervalMs/);
   assert.throws(() => supervisor.startMonitoring({ onError: true }), /onError/);
 });
+
+
+test("does not mask an externally required stale heartbeat with an internal refresh", async () => {
+  let now = 30_000;
+  const { ComponentWatchdog } = await import("../src/watchdog.mjs");
+  const watchdog = new ComponentWatchdog({ timeoutMs: 1_000, now: () => now });
+  const item = component({ heartbeatRequired: true, restartOnFailure: true, maxRestarts: 1 });
+  const supervisor = new ComponentSupervisor({ watchdog, now: () => now });
+  supervisor.register(item.spec);
+  await supervisor.start("worker");
+  now += 1_001;
+  const result = await supervisor.checkHealth();
+  assert.deepEqual(result, [{ id: "worker", state: "running", action: "restarted" }]);
+  assert.deepEqual(item.calls, ["start", "stop", "start"]);
+  assert.equal(watchdog.inspect()[0].state, "healthy");
+});
