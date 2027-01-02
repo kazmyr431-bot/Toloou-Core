@@ -58,6 +58,19 @@ test("scheduler control API requires auth and exposes durable pause and resume",
     const unauthorized = await request("/scheduler", "GET", false);
     assert.equal(unauthorized.status, 401);
 
+    const unauthorizedComponents = await request("/components", "GET", false);
+    assert.equal(unauthorizedComponents.status, 401);
+
+    const components = await request("/components");
+    assert.equal(components.status, 200);
+    const componentStatus = await components.json();
+    assert.deepEqual(componentStatus.components.map(item => item.id), [
+      "http-api", "task-scheduler"
+    ]);
+    assert.deepEqual(componentStatus.heartbeats.map(item => item.id), [
+      "http-api", "task-scheduler"
+    ]);
+
     const pause = await request("/scheduler/pause", "POST");
     assert.equal(pause.status, 200);
     assert.deepEqual(await pause.json(), { paused: true, changed: 0 });
