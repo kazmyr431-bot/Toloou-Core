@@ -185,3 +185,42 @@ test("rejects malformed retry policy", async () => {
   await assert.rejects(() => scheduler.scheduleOnce({ runAt: 1, run() {}, backoffMultiplier: 0.5 }), /backoffMultiplier/);
   await assert.rejects(() => scheduler.scheduleOnce({ runAt: 1, run() {}, retryDelayMs: 20, maxRetryDelayMs: 10 }), /maxRetryDelayMs/);
 });
+
+
+test("times out a hung task, aborts its signal and continues the tick", async () => {
+  const scheduler = new TaskScheduler({ now: () => 75 });
+  let signal;
+  await scheduler.scheduleOnce({
+    id: "hung", runAt: 75, executionTimeoutMs: 10, maxRetries: 0,
+    run: ({ signal: taskSignal }) => {
+      signal = taskSignal;
+      return new Promise(() => {});
+    }
+  });
+  await scheduler.scheduleOnce({ id: "after-hung", runAt: 75, run: () => {} });
+  const results = await scheduler.tick();
+  assert.equal(signal.aborted, true);
+  assert.match(signal.reason.message, /timed out/);
+  assert.equal(results[0].state, "dead-letter");
+  assert.match(results[0].lastError, /timed out after 10 ms/);
+  assert.equal(results[1].state, "completed");
+});
+
+test("persists execution timeout settings and rejects invalid timeout values", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "toloou-scheduler-"));
+  try {
+    const path = join(directory, "schedules.json");
+    const first = new TaskScheduler({ store: new PersistentTaskStore(path) });
+    first.registerHandler("bounded", () => {});
+    await first.initialize();
+    await first.scheduleOnce({ id: "bounded-task", runAt: Date.now() + 60_000, handler: "bounded", executionTimeoutMs: 250 });
+    const second = new TaskScheduler({ store: new PersistentTaskStore(path) });
+    second.registerHandler("bounded", () => {});
+    await second.initialize();
+    assert.equal(second.getStatus("bounded-task").executionTimeoutMs, 250);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+  const scheduler = new TaskScheduler();
+  await assert.rejects(() => scheduler.scheduleOnce({ runAt: 1, run() {}, executionTimeoutMs: -1 }), /executionTimeoutMs/);
+});
