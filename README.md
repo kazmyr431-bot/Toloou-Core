@@ -127,3 +127,6 @@ npm run check
 This is an executable foundation, not the complete product. External process
 recovery, agent runtime, guard, distributed coordination and integrations
 remain future capabilities.
+
+
+The scheduler also supports `await scheduler.shutdown({ drain: true })` for graceful process shutdown. It stops the background tick loop, rejects future ticks/starts, and waits for the currently active tick to finish. Use `drain: false` to stop accepting new ticks without waiting for active handlers; this does not abort those handlers. The shutdown operation is idempotent.
