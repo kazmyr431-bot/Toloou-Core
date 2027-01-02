@@ -82,7 +82,7 @@ export class ComponentSupervisor {
       entry.state = "starting"; entry.updatedAt = this.#now();
       try {
         await this.#withTimeout(entry.start(), `start ${id}`);
-        entry.state = "running"; entry.lastError = null; entry.updatedAt = this.#now();
+        entry.state = "running"; entry.lastError = null; entry.lastFailure = null; entry.updatedAt = this.#now();
         this.#watchdog?.heartbeat(id);
       } catch (error) {
         entry.state = "failed"; entry.lastError = this.#message(error); entry.lastFailure = { kind: "start_failed", message: entry.lastError, detectedAt: new Date(this.#now()).toISOString() }; entry.updatedAt = this.#now();
@@ -119,7 +119,7 @@ export class ComponentSupervisor {
       try {
         await this.#withTimeout(entry.start(), `start ${id}`);
         entry.state = "running"; entry.lastError = null; entry.lastFailure = null; this.#watchdog?.heartbeat(id);
-      } catch (error) { entry.state = "failed"; entry.lastError = this.#message(error); throw error; }
+      } catch (error) { entry.state = "failed"; entry.lastError = this.#message(error); entry.lastFailure = { kind: "restart_failed", message: entry.lastError, detectedAt: new Date(this.#now()).toISOString() }; throw error; }
       finally { entry.updatedAt = this.#now(); }
       return this.#snapshot(entry);
     });
