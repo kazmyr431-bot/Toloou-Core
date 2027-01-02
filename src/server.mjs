@@ -16,7 +16,8 @@ const apiToken = process.env.TOLOOU_API_TOKEN;
 const watchdog = new ComponentWatchdog({
   timeoutMs: Number.parseInt(process.env.TOLOOU_HEARTBEAT_TIMEOUT_MS ?? "30000", 10)
 });
-const supervisor = new ComponentSupervisor({\n  watchdog,\n  store: new JsonStateStore(process.env.TOLOOU_SUPERVISOR_STATE_FILE ?? "./data/supervisor-state.json")\n});
+const supervisor = new ComponentSupervisor({
+  watchdog,\n  store: new JsonStateStore(process.env.TOLOOU_SUPERVISOR_STATE_FILE ?? "./data/supervisor-state.json")\n});
 const scheduler = new TaskScheduler({
   store: new PersistentTaskStore(
     process.env.TOLOOU_SCHEDULE_FILE ?? "./data/schedules.json"
