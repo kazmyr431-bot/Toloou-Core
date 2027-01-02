@@ -113,3 +113,75 @@ test("persistent tasks require a registered handler", async () => {
   await scheduler.initialize();
   await assert.rejects(() => scheduler.scheduleOnce({ id: "missing", runAt: 1, handler: "absent" }), /Unknown task handler/);
 });
+
+
+test("retries failed tasks with exponential backoff and then completes", async () => {
+  let now = 100;
+  let calls = 0;
+  const scheduler = new TaskScheduler({ now: () => now });
+  await scheduler.scheduleOnce({ id: "retry", runAt: 100, maxRetries: 2, retryDelayMs: 10, backoffMultiplier: 2, maxRetryDelayMs: 15,
+    run: () => { calls += 1; if (calls < 3) throw new Error("temporary"); } });
+  let [status] = await scheduler.tick();
+  assert.equal(status.state, "scheduled");
+  assert.equal(status.dueAt, 110);
+  assert.equal(status.attempts, 1);
+  now = 110;
+  [status] = await scheduler.tick();
+  assert.equal(status.dueAt, 125);
+  assert.equal(status.attempts, 2);
+  now = 125;
+  [status] = await scheduler.tick();
+  assert.equal(status.state, "completed");
+  assert.equal(status.attempts, 3);
+});
+
+test("moves exhausted tasks to dead-letter and supports manual retry", async () => {
+  let now = 10;
+  let calls = 0;
+  const scheduler = new TaskScheduler({ now: () => now });
+  await scheduler.scheduleOnce({ id: "poison", runAt: 10, maxRetries: 1, retryDelayMs: 5, run: () => { calls += 1; throw new Error("still broken"); } });
+  let [status] = await scheduler.tick();
+  assert.equal(status.state, "scheduled");
+  now = 15;
+  [status] = await scheduler.tick();
+  assert.equal(status.state, "dead-letter");
+  assert.equal(scheduler.getDeadLetters().length, 1);
+  assert.equal(await scheduler.retry("poison"), true);
+  assert.equal(scheduler.getStatus("poison").state, "scheduled");
+  assert.equal(scheduler.getStatus("poison").attempts, 0);
+  now = 15;
+  [status] = await scheduler.tick();
+  assert.equal(status.state, "scheduled");
+  assert.equal(calls, 3);
+});
+
+test("persists retry policy, attempts and dead-letter state across restart", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "toloou-scheduler-"));
+  try {
+    const path = join(directory, "schedules.json");
+    let now = 20;
+    const first = new TaskScheduler({ now: () => now, store: new PersistentTaskStore(path) });
+    first.registerHandler("flaky", () => { throw new Error("offline"); });
+    await first.initialize();
+    await first.scheduleOnce({ id: "durable-retry", runAt: 20, handler: "flaky", maxRetries: 0, retryDelayMs: 7 });
+    await first.tick();
+    const second = new TaskScheduler({ now: () => now, store: new PersistentTaskStore(path) });
+    second.registerHandler("flaky", () => {});
+    await second.initialize();
+    const restored = second.getStatus("durable-retry");
+    assert.equal(restored.state, "dead-letter");
+    assert.equal(restored.attempts, 1);
+    assert.equal(restored.retryDelayMs, 7);
+    assert.equal(restored.lastError, "offline");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("rejects malformed retry policy", async () => {
+  const scheduler = new TaskScheduler();
+  await assert.rejects(() => scheduler.scheduleOnce({ runAt: 1, run() {}, maxRetries: -1 }), /maxRetries/);
+  await assert.rejects(() => scheduler.scheduleOnce({ runAt: 1, run() {}, retryDelayMs: -1 }), /retryDelayMs/);
+  await assert.rejects(() => scheduler.scheduleOnce({ runAt: 1, run() {}, backoffMultiplier: 0.5 }), /backoffMultiplier/);
+  await assert.rejects(() => scheduler.scheduleOnce({ runAt: 1, run() {}, retryDelayMs: 20, maxRetryDelayMs: 10 }), /maxRetryDelayMs/);
+});
