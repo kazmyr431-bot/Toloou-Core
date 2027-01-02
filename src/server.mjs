@@ -61,6 +61,38 @@ const server = createServer(async (request, response) => {
       return;
     }
 
+    if (["GET", "POST"].includes(request.method) &&
+        ["/scheduler", "/scheduler/pause", "/scheduler/resume"].includes(request.url)) {
+      if (!isAuthConfigured(apiToken)) {
+        sendJson(response, 503, { error: "auth_not_configured" });
+        return;
+      }
+      if (!isAuthorized(request.headers.authorization, apiToken)) {
+        sendJson(response, 401, { error: "unauthorized" });
+        return;
+      }
+
+      if (request.method === "GET" && request.url === "/scheduler") {
+        sendJson(response, 200, {
+          paused: scheduler.isPaused,
+          tasks: scheduler.getStatuses()
+        });
+        return;
+      }
+      if (request.method === "POST" && request.url === "/scheduler/pause") {
+        const changed = await scheduler.pauseAll();
+        sendJson(response, 200, { paused: scheduler.isPaused, changed });
+        return;
+      }
+      if (request.method === "POST" && request.url === "/scheduler/resume") {
+        const changed = await scheduler.resumeAll();
+        sendJson(response, 200, { paused: scheduler.isPaused, changed });
+        return;
+      }
+      sendJson(response, 404, { error: "not_found" });
+      return;
+    }
+
     if ((request.method === "GET" || request.method === "PUT") &&
         request.url === "/state") {
       if (!isAuthConfigured(apiToken)) {
