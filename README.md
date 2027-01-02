@@ -61,7 +61,8 @@ repair actions.
 
 The public `GET /health` response includes the watchdog subsystem diagnostic
 snapshot alongside the supervisor's live component states and heartbeat freshness. It reports each supervised component,
-its restart count, last error, and heartbeat age; the aggregate status becomes
+its restart count, last error, structured `lastFailure` diagnosis (failure kind,
+message and detection time), and heartbeat age; the aggregate status becomes
 `degraded` if any supervised component is not running or has a stale heartbeat.
 This endpoint is intended for service health probes and does not expose secrets.
 
