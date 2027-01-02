@@ -62,7 +62,7 @@ const server = createServer(async (request, response) => {
     }
 
     if (["GET", "POST"].includes(request.method) &&
-        ["/scheduler", "/scheduler/pause", "/scheduler/resume"].includes(request.url)) {
+        ["/scheduler", "/scheduler/pause", "/scheduler/resume", "/components"].includes(request.url)) {
       if (!isAuthConfigured(apiToken)) {
         sendJson(response, 503, { error: "auth_not_configured" });
         return;
@@ -76,6 +76,13 @@ const server = createServer(async (request, response) => {
         sendJson(response, 200, {
           paused: scheduler.isPaused,
           tasks: scheduler.getStatuses()
+        });
+        return;
+      }
+      if (request.method === "GET" && request.url === "/components") {
+        sendJson(response, 200, {
+          components: supervisor.getStatuses(),
+          heartbeats: watchdog.inspect()
         });
         return;
       }
