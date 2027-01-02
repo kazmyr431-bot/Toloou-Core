@@ -6,6 +6,33 @@ import { join } from "node:path";
 import { TaskScheduler } from "../src/scheduler.mjs";
 import { PersistentTaskStore } from "../src/scheduler-store.mjs";
 
+test("runs due tasks with a bounded worker pool", async () => {
+  const scheduler = new TaskScheduler({ now: () => 100, maxConcurrentTasks: 2 });
+  let active = 0;
+  let peak = 0;
+  let completed = 0;
+  const run = async () => {
+    active += 1;
+    peak = Math.max(peak, active);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    active -= 1;
+    completed += 1;
+  };
+  for (let index = 0; index < 5; index += 1) {
+    await scheduler.scheduleOnce({ id: `worker-${index}`, runAt: 100, run });
+  }
+  const results = await scheduler.tick();
+  assert.equal(results.length, 5);
+  assert.equal(completed, 5);
+  assert.equal(peak, 2);
+  assert.ok(results.every(item => item.state === "completed"));
+});
+
+test("rejects an invalid worker pool size", () => {
+  assert.throws(() => new TaskScheduler({ maxConcurrentTasks: 0 }), /maxConcurrentTasks/);
+  assert.throws(() => new TaskScheduler({ maxConcurrentTasks: 1.5 }), /maxConcurrentTasks/);
+});
+
 test("runs one-shot tasks only when due and completes them", async () => {
   let now = 100;
   let calls = 0;
