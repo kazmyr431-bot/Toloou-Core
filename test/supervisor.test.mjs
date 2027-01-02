@@ -43,6 +43,7 @@ test("records start failures", async () => {
   await assert.rejects(supervisor.start("broken"), /boom/);
   assert.equal(supervisor.getStatus("broken").state, "failed");
   assert.equal(supervisor.getStatus("broken").lastError, "boom");
+  assert.equal(supervisor.getStatus("broken").lastFailure.kind, "start_failed");
 });
 
 test("restarts an unhealthy component within its configured limit", async () => {
@@ -80,6 +81,7 @@ test("retries a failed restart after cooldown while budget remains", async () =>
   assert.equal(supervisor.getStatus("recovering").state, "failed");
   assert.equal(supervisor.getStatus("recovering").restartCount, 1);
   assert.equal(supervisor.getStatus("recovering").lastError, "temporary restart failure");
+  assert.equal(supervisor.getStatus("recovering").lastFailure.kind, "restart_failed");
 
   const deferred = await supervisor.checkHealth();
   assert.equal(deferred[0].action, "restart_deferred");
@@ -143,6 +145,7 @@ test("leaves stale components degraded when automatic recovery is disabled", asy
   const result = await supervisor.checkHealth();
   assert.deepEqual(result, [{ id: "worker", state: "degraded", action: "none" }]);
   assert.equal(supervisor.getStatus("worker").lastError, "Heartbeat became stale");
+  assert.equal(supervisor.getStatus("worker").lastFailure.kind, "heartbeat_stale");
   assert.deepEqual(item.calls, ["start"]);
 });
 
@@ -243,5 +246,37 @@ test("persists restart budget and cooldown across supervisor instances", async (
   const deferred = await second.checkHealth();
   assert.equal(deferred[0].action, "restart_deferred");
   assert.equal(second.getStatus("worker").restartCount, 1);
+  await rm(directory, { recursive: true, force: true });
+});
+
+
+test("persists the last failure diagnosis across supervisor instances", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "toloou-supervisor-diagnostics-"));
+  const store = new JsonStateStore(join(directory, "supervisor.json"));
+  let starts = 0;
+  const first = new ComponentSupervisor({ store, now: () => 90_000 });
+  first.register({
+    id: "unstable",
+    start: async () => { starts += 1; if (starts === 2) throw new Error("restart adapter unavailable"); },
+    stop: async () => {},
+    healthCheck: async () => false,
+    restartOnFailure: true,
+    maxRestarts: 1,
+    restartDelayMs: 100
+  });
+  await first.initialize();
+  await first.start("unstable");
+  const result = await first.checkHealth();
+  assert.equal(result[0].action, "restart_failed");
+  assert.equal(first.getStatus("unstable").lastFailure.kind, "restart_failed");
+
+  const second = new ComponentSupervisor({ store, now: () => 90_100 });
+  second.register({ id: "unstable", start: async () => {}, stop: async () => {} });
+  await second.initialize();
+  assert.deepEqual(second.getStatus("unstable").lastFailure, {
+    kind: "restart_failed",
+    message: "restart adapter unavailable",
+    detectedAt: new Date(90_000).toISOString()
+  });
   await rm(directory, { recursive: true, force: true });
 });
