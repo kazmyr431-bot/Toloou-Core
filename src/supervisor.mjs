@@ -32,8 +32,18 @@ export class ComponentSupervisor {
     if (!Number.isInteger(maxRestarts) || maxRestarts < 0) {
       throw new RangeError("maxRestarts must be a non-negative integer");
     }
+    if (!Number.isFinite(restartDelayMs) || restartDelayMs < 0) {
+      throw new RangeError("restartDelayMs must be a non-negative finite number");
+    }
+    if (!Number.isFinite(restartBackoffMultiplier) || restartBackoffMultiplier < 1) {
+      throw new RangeError("restartBackoffMultiplier must be a finite number of at least 1");
+    }
+    if (!Number.isFinite(maxRestartDelayMs) || maxRestartDelayMs < restartDelayMs) {
+      throw new RangeError("maxRestartDelayMs must be finite and at least restartDelayMs");
+    }
     const entry = {
       id, start, stop, healthCheck, restartOnFailure, maxRestarts, heartbeatRequired,
+      restartDelayMs, restartBackoffMultiplier, maxRestartDelayMs, nextRestartAt: 0,
       restartCount: 0, state: "stopped", operation: Promise.resolve(),
       lastError: null, updatedAt: this.#now()
     };
@@ -157,6 +167,7 @@ export class ComponentSupervisor {
         failure = "Heartbeat became stale";
       }
       if (healthy) {
+        entry.nextRestartAt = 0;
         if (!entry.heartbeatRequired) this.#watchdog?.heartbeat(entry.id);
         results.push({ id: entry.id, state: "healthy", action: "none" });
         continue;
@@ -165,12 +176,22 @@ export class ComponentSupervisor {
       entry.updatedAt = this.#now();
       entry.lastError = failure ?? "Health check failed";
       if (entry.restartOnFailure && entry.restartCount < entry.maxRestarts) {
+        if (this.#now() < entry.nextRestartAt) {
+          results.push({ id: entry.id, state: "degraded", action: "restart_deferred", nextRestartAt: new Date(entry.nextRestartAt).toISOString() });
+          continue;
+        }
         entry.restartCount += 1;
+        const delay = Math.min(
+          entry.restartDelayMs * entry.restartBackoffMultiplier ** (entry.restartCount - 1),
+          entry.maxRestartDelayMs
+        );
         try {
           await this.restart(entry.id);
-          results.push({ id: entry.id, state: "running", action: "restarted" });
+          entry.nextRestartAt = this.#now() + delay;
+          results.push({ id: entry.id, state: "running", action: "restarted", nextRestartAt: new Date(entry.nextRestartAt).toISOString() });
         } catch {
-          results.push({ id: entry.id, state: "failed", action: "restart_failed" });
+          entry.nextRestartAt = this.#now() + delay;
+          results.push({ id: entry.id, state: "failed", action: "restart_failed", nextRestartAt: new Date(entry.nextRestartAt).toISOString() });
         }
       } else {
         results.push({ id: entry.id, state: entry.state, action: "none" });
@@ -246,6 +267,7 @@ export class ComponentSupervisor {
       id: entry.id,
       state: entry.state,
       restartCount: entry.restartCount,
+      nextRestartAt: entry.nextRestartAt ? new Date(entry.nextRestartAt).toISOString() : null,
       lastError: entry.lastError,
       updatedAt: new Date(entry.updatedAt).toISOString()
     };
