@@ -94,15 +94,33 @@ test("restores persistent named tasks after constructing a new scheduler", async
   }
 });
 
-test("restores an interrupted running task as scheduled", async () => {
+test("recovers interrupted executions with bounded retry and durable attempt accounting", async () => {
   const directory = await mkdtemp(join(tmpdir(), "toloou-scheduler-"));
   try {
-    const store = new PersistentTaskStore(join(directory, "schedules.json"));
-    await store.save([{ id: "interrupted", dueAt: 1, intervalMs: null, handler: "work", payload: null, state: "running" }]);
-    const scheduler = new TaskScheduler({ store });
+    const path = join(directory, "schedules.json");
+    const store = new PersistentTaskStore(path);
+    await store.save([
+      { id: "retry-interrupted", dueAt: 1, intervalMs: null, handler: "work", payload: null,
+        state: "running", attempts: 1, maxRetries: 1, retryDelayMs: 20, backoffMultiplier: 2, maxRetryDelayMs: 60 },
+      { id: "exhausted-interrupted", dueAt: 1, intervalMs: null, handler: "work", payload: null,
+        state: "running", attempts: 2, maxRetries: 1, retryDelayMs: 20, backoffMultiplier: 2, maxRetryDelayMs: 60 }
+    ]);
+    let now = 500;
+    const scheduler = new TaskScheduler({ now: () => now, store });
     scheduler.registerHandler("work", () => {});
     await scheduler.initialize();
-    assert.equal(scheduler.getStatus("interrupted").state, "scheduled");
+    const retrying = scheduler.getStatus("retry-interrupted");
+    assert.equal(retrying.state, "scheduled");
+    assert.equal(retrying.attempts, 1);
+    assert.equal(retrying.dueAt, 520);
+    assert.match(retrying.lastError, /interrupted execution/);
+    const exhausted = scheduler.getStatus("exhausted-interrupted");
+    assert.equal(exhausted.state, "dead-letter");
+    assert.equal(exhausted.attempts, 2);
+    assert.match(exhausted.lastError, /interrupted execution/);
+    const persisted = await store.load();
+    assert.equal(persisted.find(item => item.id === "retry-interrupted").state, "scheduled");
+    assert.equal(persisted.find(item => item.id === "exhausted-interrupted").state, "dead-letter");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
