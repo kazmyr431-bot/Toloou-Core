@@ -201,9 +201,9 @@ test("times out a hung task, aborts its signal and continues the tick", async ()
   const results = await scheduler.tick();
   assert.equal(signal.aborted, true);
   assert.match(signal.reason.message, /timed out/);
-  assert.equal(results[0].state, "dead-letter");
-  assert.match(results[0].lastError, /timed out after 10 ms/);
-  assert.equal(results[1].state, "completed");
+  assert.equal(results.find(item => item.id === "hung").state, "dead-letter");
+  assert.match(results.find(item => item.id === "hung").lastError, /timed out after 10 ms/);
+  assert.equal(results.find(item => item.id === "after-hung").state, "completed");
 });
 
 test("persists execution timeout settings and rejects invalid timeout values", async () => {
