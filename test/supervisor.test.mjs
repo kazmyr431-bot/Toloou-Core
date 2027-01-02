@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";\nimport { tmpdir } from "node:os";\nimport { join } from "node:path";\nimport { JsonStateStore } from "../src/state-store.mjs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { JsonStateStore } from "../src/state-store.mjs";
 import { ComponentSupervisor } from "../src/supervisor.mjs";
 
 function component(overrides = {}) {
