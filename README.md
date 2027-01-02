@@ -52,11 +52,15 @@ boundary is added.
 ## Component watchdog and supervisor
 
 The `ComponentWatchdog` tracks registered components by heartbeat and marks
-them stale after the configured timeout. It reports health only; it does not
-restart processes or execute repair actions.
+them stale after the configured timeout. Its `getStatus()` diagnostic snapshot
+reports the watchdog subsystem identity, configured timeout, registered and
+stale component counts, and check timestamp. A stale worker is reported as a
+worker problem; it does not by itself mean the watchdog subsystem has failed.
+The watchdog reports health only; it does not restart processes or execute
+repair actions.
 
-The public `GET /health` response combines the supervisor's live component
-states with watchdog heartbeat freshness. It reports each supervised component,
+The public `GET /health` response includes the watchdog subsystem diagnostic
+snapshot alongside the supervisor's live component states and heartbeat freshness. It reports each supervised component,
 its restart count, last error, and heartbeat age; the aggregate status becomes
 `degraded` if any supervised component is not running or has a stale heartbeat.
 This endpoint is intended for service health probes and does not expose secrets.
