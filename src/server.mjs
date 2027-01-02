@@ -178,6 +178,7 @@ supervisor.register({
 
 server.listen(port, host, async () => {
   try {
+    await supervisor.initialize();
     await scheduler.initialize();
     await supervisor.startAll();
     supervisor.startMonitoring({
