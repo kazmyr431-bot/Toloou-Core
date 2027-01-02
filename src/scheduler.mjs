@@ -48,7 +48,7 @@ export class TaskScheduler {
       const attempts = record.attempts ?? 0;
       if (!Number.isInteger(attempts) || attempts < 0) throw new Error("Invalid persisted attempts");
       const interrupted = record.state === "running";
-      let state = interrupted ? "scheduled" : record.state;
+      let state = record.state === "cancelling" ? "cancelled" : (interrupted ? "scheduled" : record.state);
       let dueAt = record.dueAt;
       let lastError = record.lastError ?? null;
       if (interrupted) {
@@ -66,7 +66,7 @@ export class TaskScheduler {
         id: record.id, dueAt, intervalMs: record.intervalMs,
         handlerName: record.handler, payload: record.payload, run: handler,
         state, lastError, updatedAt: this.#now(),
-        ...policy, attempts
+        ...policy, attempts, cancelRequested: false, abortController: null
       });
     }
     this.#initialized = true;
@@ -143,7 +143,15 @@ export class TaskScheduler {
 
   async cancel(id) {
     const task = this.#get(id);
-    if (task.state === "running" || task.state === "cancelled") return false;
+    if (task.state === "cancelled" || task.state === "cancelling") return false;
+    if (task.state === "running") {
+      task.cancelRequested = true;
+      task.state = "cancelling";
+      task.updatedAt = this.#now();
+      task.abortController?.abort(new Error("Task cancellation requested"));
+      await this.#persist();
+      return true;
+    }
     task.state = "cancelled"; task.updatedAt = this.#now();
     await this.#persist(); return true;
   }
@@ -180,15 +188,19 @@ export class TaskScheduler {
         try {
           await this.#execute(task);
           task.lastError = null;
-          if (task.intervalMs === null) task.state = "completed";
+          if (task.cancelRequested) task.state = "cancelled";
+          else if (task.intervalMs === null) task.state = "completed";
           else { task.dueAt = Math.max(task.dueAt + task.intervalMs, this.#now()); task.state = "scheduled"; task.attempts = 0; }
         } catch (error) {
           task.lastError = error instanceof Error ? error.message : String(error);
-          if (task.attempts <= task.maxRetries) {
+          if (task.cancelRequested) task.state = "cancelled";
+          else if (task.attempts <= task.maxRetries) {
             const delay = Math.min(task.retryDelayMs * (task.backoffMultiplier ** (task.attempts - 1)), task.maxRetryDelayMs);
             task.dueAt = this.#now() + delay;
             task.state = "scheduled";
           } else task.state = "dead-letter";
+        } finally {
+          task.abortController = null;
         }
         task.updatedAt = this.#now();
         await this.#persist();
@@ -201,6 +213,7 @@ export class TaskScheduler {
 
   async #execute(task) {
     const controller = new AbortController();
+    task.abortController = controller;
     const context = { id: task.id, scheduledAt: task.dueAt, now: this.#now(), payload: task.payload, signal: controller.signal };
     if (task.executionTimeoutMs === 0) return task.run(context);
     let timer;
@@ -238,7 +251,7 @@ export class TaskScheduler {
     if (typeof callback !== "function") throw new TypeError("run or a registered handler is required");
     const policy = this.#validateRetryPolicy({ maxRetries, retryDelayMs, backoffMultiplier, maxRetryDelayMs, executionTimeoutMs });
     const task = { id: taskId, dueAt, intervalMs, handlerName: handler ?? null, payload, run: callback,
-      state: "scheduled", lastError: null, updatedAt: this.#now(), attempts: 0, ...policy };
+      state: "scheduled", lastError: null, updatedAt: this.#now(), attempts: 0, cancelRequested: false, abortController: null, ...policy };
     this.#tasks.set(taskId, task);
     return task;
   }
