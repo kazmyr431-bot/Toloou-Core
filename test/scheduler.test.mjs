@@ -43,7 +43,7 @@ test("records task failures without stopping other due tasks", async () => {
   await scheduler.scheduleOnce({ id: "bad", runAt: 50, run: () => { throw new Error("boom"); } });
   await scheduler.scheduleOnce({ id: "good", runAt: 50, run: () => {} });
   const results = await scheduler.tick();
-  assert.deepEqual(results.map(item => item.state), ["failed", "completed"]);
+  assert.deepEqual(results.map(item => item.state), ["dead-letter", "completed"]);
   assert.equal(scheduler.getStatus("bad").lastError, "boom");
 });
 
