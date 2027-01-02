@@ -9,6 +9,6 @@
     "start": "node src/server.mjs",
     "dev": "node --watch src/server.mjs",
     "test": "node --test",
-    "check": "node --check src/health.mjs && node --check src/state-store.mjs && node --check src/auth.mjs && node --check src/watchdog.mjs && node --check src/supervisor.mjs && node --check src/scheduler.mjs && node --check src/server.mjs && node --test"
+    "check": "node --check src/health.mjs && node --check src/state-store.mjs && node --check src/scheduler-store.mjs && node --check src/auth.mjs && node --check src/watchdog.mjs && node --check src/supervisor.mjs && node --check src/scheduler.mjs && node --check src/server.mjs && node --test"
   }
 }
