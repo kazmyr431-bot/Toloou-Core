@@ -56,6 +56,41 @@ test("restarts an unhealthy component within its configured limit", async () => 
   assert.deepEqual(item.calls, ["start", "stop", "start"]);
 });
 
+test("retries a failed restart after cooldown while budget remains", async () => {
+  let now = 40_000;
+  let starts = 0;
+  const calls = [];
+  const supervisor = new ComponentSupervisor({ now: () => now });
+  supervisor.register({
+    id: "recovering",
+    start: async () => {
+      starts += 1;
+      calls.push("start");
+      if (starts === 2) throw new Error("temporary restart failure");
+    },
+    stop: async () => { calls.push("stop"); },
+    healthCheck: async () => false,
+    restartOnFailure: true,
+    maxRestarts: 2,
+    restartDelayMs: 100
+  });
+  await supervisor.start("recovering");
+  const failed = await supervisor.checkHealth();
+  assert.equal(failed[0].action, "restart_failed");
+  assert.equal(supervisor.getStatus("recovering").state, "failed");
+  assert.equal(supervisor.getStatus("recovering").restartCount, 1);
+  assert.equal(supervisor.getStatus("recovering").lastError, "temporary restart failure");
+
+  const deferred = await supervisor.checkHealth();
+  assert.equal(deferred[0].action, "restart_deferred");
+  now += 100;
+  const recovered = await supervisor.checkHealth();
+  assert.equal(recovered[0].action, "restarted");
+  assert.equal(supervisor.getStatus("recovering").state, "running");
+  assert.equal(supervisor.getStatus("recovering").restartCount, 2);
+  assert.deepEqual(calls, ["start", "stop", "start", "stop", "start"]);
+});
+
 test("does not exceed restart limit", async () => {
   const item = component({ healthCheck: async () => false, restartOnFailure: true, maxRestarts: 0 });
   const supervisor = new ComponentSupervisor();
