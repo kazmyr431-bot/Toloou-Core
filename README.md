@@ -71,9 +71,13 @@ For durable tasks, create a `PersistentTaskStore` and register named handlers
 before calling `initialize()`. Task definitions, payloads, due times and
 states are written atomically to a separate JSON file. On restart, tasks are
 restored and named handlers are rebound from the current process. A task
-recorded as running during a crash is restored as scheduled, providing
-at-least-once execution semantics: handlers should be idempotent when
-repeating side effects.
+recorded as running during a crash is recovered using its persisted attempt
+count: it is rescheduled with the configured exponential backoff while
+retries remain, or moved to `dead-letter` when the retry budget is exhausted.
+The attempt count is persisted before the handler starts, preventing repeated
+process crashes from resetting the retry budget. Handlers should be idempotent
+because a crash can occur after an external side effect but before completion
+is persisted.
 
 Example:
 
