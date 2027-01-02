@@ -9,13 +9,17 @@ export class TaskScheduler {
   #nextId = 0;
   #timer = null;
   #tickInFlight = null;
+  #persistTail = Promise.resolve();
+  #maxConcurrentTasks;
   #store;
   #initialized = false;
 
-  constructor({ now = () => Date.now(), store } = {}) {
+  constructor({ now = () => Date.now(), store, maxConcurrentTasks = 1 } = {}) {
     if (typeof now !== "function") throw new TypeError("now must be a function");
+    if (!Number.isInteger(maxConcurrentTasks) || maxConcurrentTasks < 1) throw new RangeError("maxConcurrentTasks must be a positive integer");
     if (store && (typeof store.load !== "function" || typeof store.save !== "function")) throw new TypeError("store must provide load() and save()");
     this.#now = now;
+    this.#maxConcurrentTasks = maxConcurrentTasks;
     this.#store = store;
     this.#initialized = !store;
   }
@@ -149,28 +153,33 @@ export class TaskScheduler {
     const due = [...this.#tasks.values()].filter(task => task.state === "scheduled" && task.dueAt <= now)
       .sort((a, b) => a.dueAt - b.dueAt || a.id.localeCompare(b.id));
     const results = [];
-    for (const task of due) {
-      if (task.state !== "scheduled") continue;
-      task.attempts += 1;
-      task.state = "running"; task.updatedAt = this.#now();
-      await this.#persist();
-      try {
-        await this.#execute(task);
-        task.lastError = null;
-        if (task.intervalMs === null) task.state = "completed";
-        else { task.dueAt = Math.max(task.dueAt + task.intervalMs, this.#now()); task.state = "scheduled"; task.attempts = 0; }
-      } catch (error) {
-        task.lastError = error instanceof Error ? error.message : String(error);
-        if (task.attempts <= task.maxRetries) {
-          const delay = Math.min(task.retryDelayMs * (task.backoffMultiplier ** (task.attempts - 1)), task.maxRetryDelayMs);
-          task.dueAt = this.#now() + delay;
-          task.state = "scheduled";
-        } else task.state = "dead-letter";
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < due.length) {
+        const task = due[cursor++];
+        if (task.state !== "scheduled") continue;
+        task.attempts += 1;
+        task.state = "running"; task.updatedAt = this.#now();
+        await this.#persist();
+        try {
+          await this.#execute(task);
+          task.lastError = null;
+          if (task.intervalMs === null) task.state = "completed";
+          else { task.dueAt = Math.max(task.dueAt + task.intervalMs, this.#now()); task.state = "scheduled"; task.attempts = 0; }
+        } catch (error) {
+          task.lastError = error instanceof Error ? error.message : String(error);
+          if (task.attempts <= task.maxRetries) {
+            const delay = Math.min(task.retryDelayMs * (task.backoffMultiplier ** (task.attempts - 1)), task.maxRetryDelayMs);
+            task.dueAt = this.#now() + delay;
+            task.state = "scheduled";
+          } else task.state = "dead-letter";
+        }
+        task.updatedAt = this.#now();
+        await this.#persist();
+        results.push(this.#snapshot(task));
       }
-      task.updatedAt = this.#now();
-      await this.#persist();
-      results.push(this.#snapshot(task));
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(this.#maxConcurrentTasks, due.length) }, () => worker()));
     return results;
   }
 
@@ -221,13 +230,17 @@ export class TaskScheduler {
   async #persist() {
     if (!this.#store) return;
     if (!this.#initialized) throw new Error("Call initialize() before using a persistent scheduler");
-    const records = [...this.#tasks.values()].filter(task => task.handlerName !== null).map(task => ({
-      id: task.id, dueAt: task.dueAt, intervalMs: task.intervalMs, handler: task.handlerName,
-      payload: task.payload, state: task.state, lastError: task.lastError, attempts: task.attempts,
-      maxRetries: task.maxRetries, retryDelayMs: task.retryDelayMs,
-      backoffMultiplier: task.backoffMultiplier, maxRetryDelayMs: task.maxRetryDelayMs, executionTimeoutMs: task.executionTimeoutMs
-    }));
-    await this.#store.save(records);
+    const save = this.#persistTail.then(() => {
+      const records = [...this.#tasks.values()].filter(task => task.handlerName !== null).map(task => ({
+        id: task.id, dueAt: task.dueAt, intervalMs: task.intervalMs, handler: task.handlerName,
+        payload: task.payload, state: task.state, lastError: task.lastError, attempts: task.attempts,
+        maxRetries: task.maxRetries, retryDelayMs: task.retryDelayMs,
+        backoffMultiplier: task.backoffMultiplier, maxRetryDelayMs: task.maxRetryDelayMs, executionTimeoutMs: task.executionTimeoutMs
+      }));
+      return this.#store.save(records);
+    });
+    this.#persistTail = save.catch(() => {});
+    await save;
   }
 
   #get(id) {
