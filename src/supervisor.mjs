@@ -177,7 +177,7 @@ export class ComponentSupervisor {
       entry.lastError = failure ?? "Health check failed";
       if (entry.restartOnFailure && entry.restartCount < entry.maxRestarts) {
         if (this.#now() < entry.nextRestartAt) {
-          results.push({ id: entry.id, state: "degraded", action: "restart_deferred" });
+          results.push({ id: entry.id, state: "degraded", action: "restart_deferred", nextRestartAt: new Date(entry.nextRestartAt).toISOString() });
           continue;
         }
         entry.restartCount += 1;
@@ -188,10 +188,10 @@ export class ComponentSupervisor {
         try {
           await this.restart(entry.id);
           entry.nextRestartAt = this.#now() + delay;
-          results.push({ id: entry.id, state: "running", action: "restarted", nextRestartAt: new Date(entry.nextRestartAt).toISOString() });
+          results.push({ id: entry.id, state: "running", action: "restarted" });
         } catch {
           entry.nextRestartAt = this.#now() + delay;
-          results.push({ id: entry.id, state: "failed", action: "restart_failed", nextRestartAt: new Date(entry.nextRestartAt).toISOString() });
+          results.push({ id: entry.id, state: "failed", action: "restart_failed" });
         }
       } else {
         results.push({ id: entry.id, state: entry.state, action: "none" });
