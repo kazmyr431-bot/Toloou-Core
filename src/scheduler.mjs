@@ -39,17 +39,28 @@ export class TaskScheduler {
       }
       const handler = this.#handlers.get(record.handler);
       if (!handler) throw new Error(`No handler registered for persisted task: ${record.handler}`);
-      const state = record.state === "running" ? "scheduled" : record.state;
-      if (!["scheduled", "paused", "completed", "failed", "dead-letter", "cancelled"].includes(state)) {
-        throw new Error(`Invalid persisted state for task: ${record.id}`);
-      }
       const policy = this.#validateRetryPolicy(record);
       const attempts = record.attempts ?? 0;
       if (!Number.isInteger(attempts) || attempts < 0) throw new Error("Invalid persisted attempts");
+      const interrupted = record.state === "running";
+      let state = interrupted ? "scheduled" : record.state;
+      let dueAt = record.dueAt;
+      let lastError = record.lastError ?? null;
+      if (interrupted) {
+        lastError = "Recovered interrupted execution after process restart";
+        if (attempts > policy.maxRetries) state = "dead-letter";
+        else {
+          const delay = Math.min(policy.retryDelayMs * (policy.backoffMultiplier ** Math.max(0, attempts - 1)), policy.maxRetryDelayMs);
+          dueAt = this.#now() + delay;
+        }
+      }
+      if (!["scheduled", "paused", "completed", "failed", "dead-letter", "cancelled"].includes(state)) {
+        throw new Error(`Invalid persisted state for task: ${record.id}`);
+      }
       this.#tasks.set(record.id, {
-        id: record.id, dueAt: record.dueAt, intervalMs: record.intervalMs,
+        id: record.id, dueAt, intervalMs: record.intervalMs,
         handlerName: record.handler, payload: record.payload, run: handler,
-        state, lastError: record.lastError ?? null, updatedAt: this.#now(),
+        state, lastError, updatedAt: this.#now(),
         ...policy, attempts
       });
     }
@@ -140,9 +151,9 @@ export class TaskScheduler {
     const results = [];
     for (const task of due) {
       if (task.state !== "scheduled") continue;
+      task.attempts += 1;
       task.state = "running"; task.updatedAt = this.#now();
       await this.#persist();
-      task.attempts += 1;
       try {
         await this.#execute(task);
         task.lastError = null;
