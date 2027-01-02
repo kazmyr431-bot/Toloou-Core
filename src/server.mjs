@@ -4,6 +4,7 @@ import { buildHealthReport } from "./health.mjs";
 import { isAuthConfigured, isAuthorized } from "./auth.mjs";
 import { ComponentWatchdog } from "./watchdog.mjs";
 import { ComponentSupervisor } from "./supervisor.mjs";
+import { TaskScheduler } from "./scheduler.mjs";
 
 const host = process.env.TOLOOU_HOST ?? "127.0.0.1";
 const port = Number.parseInt(process.env.PORT ?? "3000", 10);
@@ -15,7 +16,7 @@ const watchdog = new ComponentWatchdog({
   timeoutMs: Number.parseInt(process.env.TOLOOU_HEARTBEAT_TIMEOUT_MS ?? "30000", 10)
 });
 const supervisor = new ComponentSupervisor({ watchdog });
-
+const scheduler = new TaskScheduler();
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error("PORT must be an integer between 1 and 65535");
@@ -101,16 +102,30 @@ supervisor.register({
   restartOnFailure: false
 });
 
+supervisor.register({
+  id: "task-scheduler",
+  start: async () => scheduler.start({
+    intervalMs: Number.parseInt(process.env.TOLOOU_SCHEDULER_INTERVAL_MS ?? "1000", 10),
+    onError: error => console.error("Scheduler tick failed:", error)
+  }),
+  stop: async () => { scheduler.stop(); },
+  healthCheck: () => scheduler.isRunning,
+  restartOnFailure: true,
+  maxRestarts: 2
+});
+
 server.listen(port, host, async () => {
   try {
-    await supervisor.start("http-api");
+    await supervisor.startAll();
     supervisor.startMonitoring({
       intervalMs: Number.parseInt(process.env.TOLOOU_MONITOR_INTERVAL_MS ?? "5000", 10),
       onError: error => console.error("Supervisor monitoring error:", error)
     });
     console.log(`Toloou Core listening on http://${host}:${port}`);
   } catch (error) {
-    console.error("Supervisor could not start the HTTP API component:", error);
+    console.error("Supervisor could not start runtime components:", error);
+    supervisor.stopMonitoring();
+    await supervisor.stopAll();
     server.close(() => { process.exitCode = 1; });
   }
 });
