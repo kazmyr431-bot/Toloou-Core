@@ -14,6 +14,7 @@ export class TaskScheduler {
   #store;
   #initialized = false;
   #shutdown = false;
+  #paused = false;
 
   constructor({ now = () => Date.now(), store, maxConcurrentTasks = 1 } = {}) {
     if (typeof now !== "function") throw new TypeError("now must be a function");
@@ -35,7 +36,14 @@ export class TaskScheduler {
 
   async initialize() {
     if (this.#initialized) return false;
-    const records = await this.#store.load();
+    const persisted = typeof this.#store.loadState === "function"
+      ? await this.#store.loadState()
+      : { tasks: await this.#store.load(), paused: false };
+    if (!persisted || !Array.isArray(persisted.tasks) || typeof persisted.paused !== "boolean") {
+      throw new Error("Persistent scheduler state is invalid");
+    }
+    this.#paused = persisted.paused;
+    const records = persisted.tasks;
     for (const record of records) {
       if (!record || typeof record.id !== "string" || this.#tasks.has(record.id) ||
           typeof record.handler !== "string" || !Number.isFinite(record.dueAt) ||
@@ -148,13 +156,14 @@ export class TaskScheduler {
   async pauseAll() {
     let changed = 0;
     const now = this.#now();
+    this.#paused = true;
     for (const task of this.#tasks.values()) {
       if (task.state !== "scheduled") continue;
       task.state = "paused";
       task.updatedAt = now;
       changed += 1;
     }
-    if (changed) await this.#persist();
+    await this.#persist();
     return changed;
   }
 
@@ -165,15 +174,18 @@ export class TaskScheduler {
   async resumeAll() {
     let changed = 0;
     const now = this.#now();
+    this.#paused = false;
     for (const task of this.#tasks.values()) {
       if (task.state !== "paused") continue;
       task.state = "scheduled";
       task.updatedAt = now;
       changed += 1;
     }
-    if (changed) await this.#persist();
+    await this.#persist();
     return changed;
   }
+
+  get isPaused() { return this.#paused; }
 
   async cancel(id) {
     const task = this.#get(id);
@@ -208,7 +220,7 @@ export class TaskScheduler {
 
   async #runDueTasks() {
     const now = this.#now();
-    const due = [...this.#tasks.values()].filter(task => task.state === "scheduled" && task.dueAt <= now)
+    const due = this.#paused ? [] : [...this.#tasks.values()].filter(task => task.state === "scheduled" && task.dueAt <= now)
       .sort((a, b) => a.dueAt - b.dueAt || a.id.localeCompare(b.id));
     const results = [];
     let cursor = 0;
@@ -285,7 +297,7 @@ export class TaskScheduler {
     if (typeof callback !== "function") throw new TypeError("run or a registered handler is required");
     const policy = this.#validateRetryPolicy({ maxRetries, retryDelayMs, backoffMultiplier, maxRetryDelayMs, executionTimeoutMs });
     const task = { id: taskId, dueAt, intervalMs, handlerName: handler ?? null, payload, run: callback,
-      state: "scheduled", lastError: null, updatedAt: this.#now(), attempts: 0, cancelRequested: false, abortController: null, ...policy };
+      state: this.#paused ? "paused" : "scheduled", lastError: null, updatedAt: this.#now(), attempts: 0, cancelRequested: false, abortController: null, ...policy };
     this.#tasks.set(taskId, task);
     return task;
   }
@@ -300,7 +312,7 @@ export class TaskScheduler {
         maxRetries: task.maxRetries, retryDelayMs: task.retryDelayMs,
         backoffMultiplier: task.backoffMultiplier, maxRetryDelayMs: task.maxRetryDelayMs, executionTimeoutMs: task.executionTimeoutMs
       }));
-      return this.#store.save(records);
+      return this.#store.save(records, { paused: this.#paused });
     });
     this.#persistTail = save.catch(() => {});
     await save;
