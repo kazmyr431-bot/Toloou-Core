@@ -53,6 +53,12 @@ The `ComponentWatchdog` tracks registered components by heartbeat and marks
 them stale after the configured timeout. It reports health only; it does not
 restart processes or execute repair actions.
 
+The public `GET /health` response combines the supervisor's live component
+states with watchdog heartbeat freshness. It reports each supervised component,
+its restart count, last error, and heartbeat age; the aggregate status becomes
+`degraded` if any supervised component is not running or has a stale heartbeat.
+This endpoint is intended for service health probes and does not expose secrets.
+
 The `ComponentSupervisor` manages registered in-process components through
 `start`, `stop`, `restart`, `startAll`, and `stopAll`. Lifecycle
 operations are serialized and bounded by action timeouts. Health checks can
