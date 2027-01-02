@@ -28,6 +28,9 @@ change the port, `TOLOOU_HOST` to change the bind address, or
 
 - `GET /health` — public component-oriented health report.
 - `GET /state` — read persisted state; requires a bearer token.
+- `GET /scheduler` — inspect scheduler-wide pause state and task snapshots; requires a bearer token.
+- `POST /scheduler/pause` — persistently pause scheduler dispatch; requires a bearer token.
+- `POST /scheduler/resume` — resume scheduler dispatch; requires a bearer token.
 - `PUT /state` — replace state using JSON shaped as
   `{"data":{"your":"values"}}`; requires a bearer token. Request bodies are
   limited to 1 MiB.
