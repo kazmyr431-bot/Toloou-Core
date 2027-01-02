@@ -141,6 +141,40 @@ export class TaskScheduler {
     await this.#persist(); return true;
   }
 
+  /**
+   * Pause every task that is currently scheduled. Running handlers are not interrupted.
+   * Returns the number of tasks whose state changed.
+   */
+  async pauseAll() {
+    let changed = 0;
+    const now = this.#now();
+    for (const task of this.#tasks.values()) {
+      if (task.state !== "scheduled") continue;
+      task.state = "paused";
+      task.updatedAt = now;
+      changed += 1;
+    }
+    if (changed) await this.#persist();
+    return changed;
+  }
+
+  /**
+   * Resume every paused task without changing its original due time.
+   * Returns the number of tasks whose state changed.
+   */
+  async resumeAll() {
+    let changed = 0;
+    const now = this.#now();
+    for (const task of this.#tasks.values()) {
+      if (task.state !== "paused") continue;
+      task.state = "scheduled";
+      task.updatedAt = now;
+      changed += 1;
+    }
+    if (changed) await this.#persist();
+    return changed;
+  }
+
   async cancel(id) {
     const task = this.#get(id);
     if (task.state === "cancelled" || task.state === "cancelling") return false;
