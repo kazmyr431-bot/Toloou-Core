@@ -1,9 +1,9 @@
 # Toloou Core
 
-The independent core runtime for **Toloou**. It currently provides a
-dependency-free Node.js service, component health reporting, durable local
-JSON state storage, bearer-token protection, component supervision, and an
-in-process task scheduler.
+The independent core runtime for **Toloou**. It provides a dependency-free
+Node.js service, component health reporting, durable local JSON state,
+bearer-token protection, component supervision, and a persistent in-process
+task scheduler.
 
 ## Requirements
 
@@ -60,36 +60,52 @@ components. SIGINT and SIGTERM stop monitoring and supervised components
 before closing the listener. This does not yet restart the Node.js process if
 the entire runtime exits.
 
-## Task scheduler
+## Persistent task scheduler
 
-`TaskScheduler` in `src/scheduler.mjs` supports one-shot tasks
-(`scheduleOnce`) and repeating tasks (`scheduleInterval`), pause, resume,
-cancel, status snapshots, and failure recording. Tasks can be driven manually
-with `await scheduler.tick()`, or the scheduler can run its own background
-tick loop with `start({ intervalMs, onError })` and `stop()`. Concurrent
-tick calls share one in-flight dispatch, preventing overlapping task batches.
+`TaskScheduler` supports one-shot tasks (`scheduleOnce`) and repeating
+tasks (`scheduleInterval`), pause, resume, cancel, status snapshots, and
+failure recording. It can run manually with `tick()` or in the background
+with `start({ intervalMs, onError })` and `stop()`.
 
-The server registers the scheduler with the supervisor and starts it as part
-of runtime startup. The default scheduler tick interval is 1 second; configure
-`TOLOOU_SCHEDULER_INTERVAL_MS` to change it. The scheduler starts empty:
-application services register their own tasks through the scheduler API.
-Task definitions and execution history are currently in memory and are not
-restored after a process restart. Failed tasks are recorded as failed; retry
-and durable recovery policies are future work.
+For durable tasks, create a `PersistentTaskStore` and register named handlers
+before calling `initialize()`. Task definitions, payloads, due times and
+states are written atomically to a separate JSON file. On restart, tasks are
+restored and named handlers are rebound from the current process. A task
+recorded as running during a crash is restored as scheduled, providing
+at-least-once execution semantics: handlers should be idempotent when
+repeating side effects.
 
 Example:
 
 ```js
 import { TaskScheduler } from "./src/scheduler.mjs";
+import { PersistentTaskStore } from "./src/scheduler-store.mjs";
 
-const scheduler = new TaskScheduler();
-scheduler.scheduleOnce({
-  id: "maintenance-check",
+const scheduler = new TaskScheduler({
+  store: new PersistentTaskStore("./data/schedules.json")
+});
+scheduler.registerHandler("send-notice", async ({ payload }) => {
+  // Perform an idempotent action using payload.
+});
+await scheduler.initialize();
+await scheduler.scheduleOnce({
+  id: "welcome-notice",
   runAt: Date.now() + 60_000,
-  run: async () => { /* maintenance work */ }
+  handler: "send-notice",
+  payload: { recipient: "user-1" }
 });
 scheduler.start({ intervalMs: 1_000 });
 ```
+
+The server initializes persisted schedules before starting supervised
+components. Configure the schedule file with `TOLOOU_SCHEDULE_FILE`
+(default: `./data/schedules.json`) and the tick interval with
+`TOLOOU_SCHEDULER_INTERVAL_MS` (default: 1000 ms). Handlers must be
+registered in application code before scheduler initialization. The runtime
+currently registers a built-in `system.health-report` handler.
+
+Persistence is local and single-process; distributed locking, retry/backoff,
+dead-letter handling and multi-node scheduling remain future work.
 
 ## Verify
 
@@ -100,7 +116,6 @@ npm run check
 
 ## Current scope
 
-This is an executable foundation, not the complete product. Persistent
-schedules, distributed coordination, retry/backoff policy, external process
-recovery, agent runtime, guard and external integrations remain future
-capabilities.
+This is an executable foundation, not the complete product. External process
+recovery, agent runtime, guard, distributed coordination and integrations
+remain future capabilities.
