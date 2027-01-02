@@ -49,3 +49,14 @@ test("rejects invalid and duplicate task registrations", () => {
   scheduler.scheduleOnce({ id: "x", runAt: 1, run() {} });
   assert.throws(() => scheduler.scheduleOnce({ id: "x", runAt: 2, run() {} }), /already exists/);
 });
+
+test("starts and stops its background tick loop idempotently", () => {
+  const scheduler = new TaskScheduler();
+  assert.equal(scheduler.isRunning, false);
+  assert.equal(scheduler.start({ intervalMs: 25 }), true);
+  assert.equal(scheduler.isRunning, true);
+  assert.equal(scheduler.start({ intervalMs: 25 }), false);
+  assert.equal(scheduler.stop(), true);
+  assert.equal(scheduler.isRunning, false);
+  assert.equal(scheduler.stop(), false);
+});
