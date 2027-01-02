@@ -47,3 +47,21 @@ test("rejects invalid configuration and duplicate or empty ids", () => {
   watchdog.register("worker-a");
   assert.throws(() => watchdog.register("worker-a"), /already registered/);
 });
+
+test("reports watchdog subsystem diagnostics without conflating stale workers", () => {
+  let now = 10_000;
+  const watchdog = new ComponentWatchdog({ timeoutMs: 500, now: () => now });
+  watchdog.register("worker-a");
+  watchdog.register("worker-b");
+  now += 501;
+  const status = watchdog.getStatus();
+  assert.deepEqual(status, {
+    id: "component-watchdog",
+    status: "healthy",
+    score: 100,
+    timeoutMs: 500,
+    componentCount: 2,
+    staleCount: 2,
+    checkedAt: new Date(now).toISOString()
+  });
+});
