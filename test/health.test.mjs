@@ -67,3 +67,25 @@ test("health report remains compatible without runtime dependencies", () => {
   assert.equal(report.status, "healthy");
   assert.deepEqual(report.components.map(component => component.id), ["core"]);
 });
+
+test("health report exposes watchdog subsystem diagnostics separately", () => {
+  const report = buildHealthReport({
+    watchdog: {
+      getStatus: () => ({
+        id: "component-watchdog",
+        status: "healthy",
+        score: 100,
+        timeoutMs: 5_000,
+        componentCount: 3,
+        staleCount: 1,
+        checkedAt: "2027-01-02T00:00:00.000Z"
+      }),
+      inspect: () => []
+    }
+  });
+  const watchdog = report.components.find(component => component.id === "component-watchdog");
+  assert.equal(watchdog.status, "healthy");
+  assert.equal(watchdog.componentCount, 3);
+  assert.equal(watchdog.staleCount, 1);
+  assert.equal(watchdog.checks[0].status, "passed");
+});
