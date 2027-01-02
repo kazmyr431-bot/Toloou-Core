@@ -154,7 +154,7 @@ test("backs off repeated automatic restarts and exposes the next retry time", as
 
   const first = await supervisor.checkHealth();
   assert.equal(first[0].action, "restarted");
-  assert.equal(first[0].nextRestartAt, new Date(50_100).toISOString());
+  assert.equal(supervisor.getStatus("worker").nextRestartAt, new Date(50_100).toISOString());
 
   const deferred = await supervisor.checkHealth();
   assert.equal(deferred[0].action, "restart_deferred");
@@ -164,12 +164,12 @@ test("backs off repeated automatic restarts and exposes the next retry time", as
   now += 100;
   const second = await supervisor.checkHealth();
   assert.equal(second[0].action, "restarted");
-  assert.equal(second[0].nextRestartAt, new Date(50_300).toISOString());
+  assert.equal(supervisor.getStatus("worker").nextRestartAt, new Date(50_300).toISOString());
 
   now += 200;
   const third = await supervisor.checkHealth();
   assert.equal(third[0].action, "restarted");
-  assert.equal(third[0].nextRestartAt, new Date(50_550).toISOString());
+  assert.equal(supervisor.getStatus("worker").nextRestartAt, new Date(50_550).toISOString());
   assert.deepEqual(item.calls, ["start", "stop", "start", "stop", "start", "stop", "start"]);
 });
 
