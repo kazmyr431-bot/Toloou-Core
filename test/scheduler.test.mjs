@@ -81,6 +81,46 @@ test("rejects invalid and duplicate task registrations", async () => {
   await assert.rejects(() => scheduler.scheduleOnce({ id: "x", runAt: 2, run() {} }), /already exists/);
 });
 
+test("graceful shutdown stops the loop and drains the active tick", async () => {
+  const scheduler = new TaskScheduler({ now: () => 100 });
+  let finish;
+  let completed = false;
+  await scheduler.scheduleOnce({
+    id: "in-flight",
+    runAt: 100,
+    run: () => new Promise(resolve => { finish = () => { completed = true; resolve(); }; })
+  });
+  const tick = scheduler.tick();
+  await new Promise(resolve => setImmediate(resolve));
+  let shutdownFinished = false;
+  const shutdown = scheduler.shutdown().then(() => { shutdownFinished = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(shutdownFinished, false);
+  assert.equal(scheduler.isRunning, false);
+  finish();
+  await Promise.all([tick, shutdown]);
+  assert.equal(completed, true);
+  await assert.rejects(() => scheduler.tick(), /shut down/);
+  assert.throws(() => scheduler.start(), /shut down/);
+  assert.equal(await scheduler.shutdown(), true);
+});
+
+test("shutdown without draining does not wait for active handlers", async () => {
+  const scheduler = new TaskScheduler({ now: () => 100 });
+  let finish;
+  await scheduler.scheduleOnce({
+    id: "background",
+    runAt: 100,
+    run: () => new Promise(resolve => { finish = resolve; })
+  });
+  const tick = scheduler.tick();
+  await new Promise(resolve => setImmediate(resolve));
+  await scheduler.shutdown({ drain: false });
+  assert.equal(scheduler.isRunning, false);
+  finish();
+  await tick;
+});
+
 test("starts and stops its background tick loop idempotently", () => {
   const scheduler = new TaskScheduler();
   assert.equal(scheduler.isRunning, false);
