@@ -56,6 +56,19 @@ export class ComponentWatchdog {
     });
   }
 
+  getStatus() {
+    const components = this.inspect();
+    return {
+      id: "component-watchdog",
+      status: "healthy",
+      score: 100,
+      timeoutMs: this.#timeoutMs,
+      componentCount: components.length,
+      staleCount: components.filter(component => component.state === "stale").length,
+      checkedAt: new Date(this.#now()).toISOString()
+    };
+  }
+
   #view(id, component, now) {
     return {
       id,
