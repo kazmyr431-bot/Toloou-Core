@@ -1,5 +1,5 @@
 import test from "node:test";
-import assert from "node:assert/strict";
+import assert from "node:assert/strict";\nimport { mkdtemp, rm } from "node:fs/promises";\nimport { tmpdir } from "node:os";\nimport { join } from "node:path";\nimport { JsonStateStore } from "../src/state-store.mjs";
 import { ComponentSupervisor } from "../src/supervisor.mjs";
 
 function component(overrides = {}) {
@@ -179,4 +179,30 @@ test("validates automatic restart backoff configuration", () => {
   assert.throws(() => supervisor.register({ ...base, restartDelayMs: -1 }), /restartDelayMs/);
   assert.throws(() => supervisor.register({ ...base, restartBackoffMultiplier: 0.5 }), /restartBackoffMultiplier/);
   assert.throws(() => supervisor.register({ ...base, restartDelayMs: 100, maxRestartDelayMs: 50 }), /maxRestartDelayMs/);
+});
+
+test("persists restart budget and cooldown across supervisor instances", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "toloou-supervisor-"));
+  const store = new JsonStateStore(join(directory, "supervisor.json"));
+  let now = 80_000;
+  const firstItem = component({ healthCheck: async () => false, restartOnFailure: true, maxRestarts: 2, restartDelayMs: 500 });
+  const first = new ComponentSupervisor({ store, now: () => now });
+  first.register(firstItem.spec);
+  await first.initialize();
+  await first.start("worker");
+  await first.checkHealth();
+  assert.equal(first.getStatus("worker").restartCount, 1);
+
+  now += 100;
+  const secondItem = component({ healthCheck: async () => false, restartOnFailure: true, maxRestarts: 2, restartDelayMs: 500 });
+  const second = new ComponentSupervisor({ store, now: () => now });
+  second.register(secondItem.spec);
+  await second.initialize();
+  assert.equal(second.getStatus("worker").restartCount, 1);
+  assert.equal(second.getStatus("worker").nextRestartAt, new Date(80_500).toISOString());
+  await second.start("worker");
+  const deferred = await second.checkHealth();
+  assert.equal(deferred[0].action, "restart_deferred");
+  assert.equal(second.getStatus("worker").restartCount, 1);
+  await rm(directory, { recursive: true, force: true });
 });
