@@ -130,3 +130,6 @@ remain future capabilities.
 
 
 The scheduler also supports `await scheduler.shutdown({ drain: true })` for graceful process shutdown. It stops the background tick loop, rejects future ticks/starts, and waits for the currently active tick to finish. Use `drain: false` to stop accepting new ticks without waiting for active handlers; this does not abort those handlers. The shutdown operation is idempotent.
+
+
+Running tasks can be cancelled with `await scheduler.cancel(id)`. The scheduler changes the task to `cancelling`, aborts the handler's `AbortSignal`, and finalizes it as `cancelled` without retrying. Handlers should observe `signal.aborted` or listen for the `abort` event and stop their work cooperatively. JavaScript handlers that ignore the signal cannot be forcibly terminated; they remain active until they settle. A persisted cancellation request is recovered as cancelled after restart.
