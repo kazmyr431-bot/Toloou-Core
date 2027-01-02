@@ -81,6 +81,52 @@ test("rejects invalid and duplicate task registrations", async () => {
   await assert.rejects(() => scheduler.scheduleOnce({ id: "x", runAt: 2, run() {} }), /already exists/);
 });
 
+test("pauses and resumes all scheduled tasks while preserving due times", async () => {
+  let now = 100;
+  const scheduler = new TaskScheduler({ now: () => now });
+  let calls = 0;
+  await scheduler.scheduleOnce({ id: "bulk-a", runAt: 100, run: () => { calls += 1; } });
+  await scheduler.scheduleOnce({ id: "bulk-b", runAt: 200, run: () => { calls += 1; } });
+  await scheduler.scheduleOnce({ id: "bulk-c", runAt: 300, run: () => { calls += 1; } });
+  assert.equal(await scheduler.pause("bulk-c"), true);
+  assert.equal(await scheduler.pauseAll(), 2);
+  assert.equal(await scheduler.pauseAll(), 0);
+  assert.deepEqual(await scheduler.tick(), []);
+  assert.equal(await scheduler.resumeAll(), 3);
+  assert.equal(await scheduler.resumeAll(), 0);
+  assert.equal(scheduler.getStatus("bulk-a").dueAt, 100);
+  assert.equal(scheduler.getStatus("bulk-b").dueAt, 200);
+  assert.equal(scheduler.getStatus("bulk-c").dueAt, 300);
+  await scheduler.tick();
+  assert.equal(calls, 1);
+  now = 200;
+  await scheduler.tick();
+  assert.equal(calls, 2);
+});
+
+test("persists bulk pause and resume state for named tasks", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "toloou-scheduler-"));
+  try {
+    const path = join(directory, "schedules.json");
+    const first = new TaskScheduler({ store: new PersistentTaskStore(path) });
+    first.registerHandler("work", () => {});
+    await first.initialize();
+    await first.scheduleOnce({ id: "bulk-persist", runAt: Date.now() + 60_000, handler: "work" });
+    assert.equal(await first.pauseAll(), 1);
+    const second = new TaskScheduler({ store: new PersistentTaskStore(path) });
+    second.registerHandler("work", () => {});
+    await second.initialize();
+    assert.equal(second.getStatus("bulk-persist").state, "paused");
+    assert.equal(await second.resumeAll(), 1);
+    const third = new TaskScheduler({ store: new PersistentTaskStore(path) });
+    third.registerHandler("work", () => {});
+    await third.initialize();
+    assert.equal(third.getStatus("bulk-persist").state, "scheduled");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("cancels a running task through its AbortSignal without retrying it", async () => {
   const scheduler = new TaskScheduler({ now: () => 100 });
   let started;
