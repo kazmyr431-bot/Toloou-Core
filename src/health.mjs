@@ -6,6 +6,7 @@ export function buildHealthReport({ now = () => new Date(), supervisor, watchdog
   const checkedAt = now().toISOString();
   const supervised = supervisor?.getStatuses?.() ?? [];
   const heartbeats = new Map((watchdog?.inspect?.() ?? []).map(item => [item.id, item]));
+  const watchdogStatus = watchdog?.getStatus?.();
   const components = [
     {
       id: "core",
@@ -13,6 +14,13 @@ export function buildHealthReport({ now = () => new Date(), supervisor, watchdog
       score: 100,
       checks: [{ id: "process", status: "passed" }]
     },
+    ...(watchdogStatus ? [{
+      ...watchdogStatus,
+      checks: [{
+        id: "watchdog-diagnostics",
+        status: watchdogStatus.status === "healthy" ? "passed" : "failed"
+      }]
+    }] : []),
     ...supervised.map(component => {
       const heartbeat = heartbeats.get(component.id);
       const healthy = component.state === "running" &&
