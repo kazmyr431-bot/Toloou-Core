@@ -29,7 +29,8 @@ change the port, `TOLOOU_HOST` to change the bind address, or
 - `GET /health` — public component-oriented health report.
 - `GET /state` — read persisted state; requires a bearer token.
 - `GET /scheduler` — inspect scheduler-wide pause state and task snapshots; requires a bearer token.
-- `GET /components` — inspect supervised component lifecycle states and heartbeat snapshots; requires a bearer token.\n- `POST /components/heartbeat` — submit a component heartbeat using JSON `{ "componentId": "worker-id" }`; requires a bearer token and returns 404 for unknown components.
+- `GET /components` — inspect supervised component lifecycle states and heartbeat snapshots; requires a bearer token.
+- `POST /components/heartbeat` — submit a component heartbeat using JSON `{ "componentId": "worker-id" }`; requires a bearer token and returns 404 for unknown components.
 - `POST /scheduler/pause` — persistently pause scheduler dispatch; requires a bearer token.
 - `POST /scheduler/resume` — resume scheduler dispatch; requires a bearer token.
 - `PUT /state` — replace state using JSON shaped as
@@ -63,7 +64,11 @@ This endpoint is intended for service health probes and does not expose secrets.
 The `ComponentSupervisor` manages registered in-process components through
 `start`, `stop`, `restart`, `startAll`, and `stopAll`. Lifecycle
 operations are serialized and bounded by action timeouts. Health checks can
-trigger controlled restarts, limited by `maxRestarts`. Continuous monitoring
+trigger controlled restarts, limited by `maxRestarts`. Configure `restartDelayMs`,
+`restartBackoffMultiplier`, and `maxRestartDelayMs` per component to apply a
+capped exponential cooldown between attempts. During the cooldown, the component
+remains degraded and the next eligible retry time is exposed as `nextRestartAt`;
+a healthy check clears the pending cooldown. Continuous monitoring
 runs through `startMonitoring({ intervalMs })`; overlapping checks are
 skipped. The HTTP server and task scheduler are registered as supervised
 components. SIGINT and SIGTERM stop monitoring and supervised components
