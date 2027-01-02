@@ -136,3 +136,47 @@ test("does not mask an externally required stale heartbeat with an internal refr
   assert.deepEqual(item.calls, ["start", "stop", "start"]);
   assert.equal(watchdog.inspect()[0].state, "healthy");
 });
+
+
+test("backs off repeated automatic restarts and exposes the next retry time", async () => {
+  let now = 50_000;
+  const item = component({
+    healthCheck: async () => false,
+    restartOnFailure: true,
+    maxRestarts: 3,
+    restartDelayMs: 100,
+    restartBackoffMultiplier: 2,
+    maxRestartDelayMs: 250
+  });
+  const supervisor = new ComponentSupervisor({ now: () => now });
+  supervisor.register(item.spec);
+  await supervisor.start("worker");
+
+  const first = await supervisor.checkHealth();
+  assert.equal(first[0].action, "restarted");
+  assert.equal(first[0].nextRestartAt, new Date(50_100).toISOString());
+
+  const deferred = await supervisor.checkHealth();
+  assert.equal(deferred[0].action, "restart_deferred");
+  assert.equal(deferred[0].nextRestartAt, new Date(50_100).toISOString());
+  assert.equal(supervisor.getStatus("worker").restartCount, 1);
+
+  now += 100;
+  const second = await supervisor.checkHealth();
+  assert.equal(second[0].action, "restarted");
+  assert.equal(second[0].nextRestartAt, new Date(50_300).toISOString());
+
+  now += 200;
+  const third = await supervisor.checkHealth();
+  assert.equal(third[0].action, "restarted");
+  assert.equal(third[0].nextRestartAt, new Date(50_550).toISOString());
+  assert.deepEqual(item.calls, ["start", "stop", "start", "stop", "start", "stop", "start"]);
+});
+
+test("validates automatic restart backoff configuration", () => {
+  const supervisor = new ComponentSupervisor();
+  const base = { id: "worker", start() {}, stop() {} };
+  assert.throws(() => supervisor.register({ ...base, restartDelayMs: -1 }), /restartDelayMs/);
+  assert.throws(() => supervisor.register({ ...base, restartBackoffMultiplier: 0.5 }), /restartBackoffMultiplier/);
+  assert.throws(() => supervisor.register({ ...base, restartDelayMs: 100, maxRestartDelayMs: 50 }), /maxRestartDelayMs/);
+});
