@@ -71,6 +71,21 @@ test("scheduler control API requires auth and exposes durable pause and resume",
       "http-api", "task-scheduler"
     ]);
 
+    const heartbeat = await fetch(`${base}/components/heartbeat`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ componentId: "http-api" })
+    });
+    assert.equal(heartbeat.status, 200);
+    assert.deepEqual(await heartbeat.json(), { componentId: "http-api", accepted: true });
+
+    const unknownHeartbeat = await fetch(`${base}/components/heartbeat`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ componentId: "missing" })
+    });
+    assert.equal(unknownHeartbeat.status, 404);
+
     const pause = await request("/scheduler/pause", "POST");
     assert.equal(pause.status, 200);
     assert.deepEqual(await pause.json(), { paused: true, changed: 0 });
