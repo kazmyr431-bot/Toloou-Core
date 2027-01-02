@@ -13,6 +13,7 @@ export class TaskScheduler {
   #maxConcurrentTasks;
   #store;
   #initialized = false;
+  #shutdown = false;
 
   constructor({ now = () => Date.now(), store, maxConcurrentTasks = 1 } = {}) {
     if (typeof now !== "function") throw new TypeError("now must be a function");
@@ -87,6 +88,7 @@ export class TaskScheduler {
   }
 
   tick() {
+    if (this.#shutdown) return Promise.reject(new Error("Scheduler has been shut down"));
     if (this.#tickInFlight) return this.#tickInFlight;
     const operation = this.#runDueTasks();
     this.#tickInFlight = operation.finally(() => { this.#tickInFlight = null; });
@@ -94,6 +96,7 @@ export class TaskScheduler {
   }
 
   start({ intervalMs = 1_000, onError = () => {} } = {}) {
+    if (this.#shutdown) throw new Error("Scheduler has been shut down");
     if (!Number.isFinite(intervalMs) || intervalMs <= 0) throw new RangeError("intervalMs must be a positive finite number");
     if (typeof onError !== "function") throw new TypeError("onError must be a function");
     if (this.#timer) return false;
@@ -110,6 +113,19 @@ export class TaskScheduler {
   }
 
   get isRunning() { return this.#timer !== null; }
+
+  /**
+   * Stop accepting new ticks and optionally wait for the active tick to finish.
+   * A non-draining shutdown does not abort handlers already executing.
+   */
+  async shutdown({ drain = true } = {}) {
+    if (typeof drain !== "boolean") throw new TypeError("drain must be a boolean");
+    this.stop();
+    this.#shutdown = true;
+    if (drain && this.#tickInFlight) await this.#tickInFlight;
+    return true;
+  }
+
 
   async pause(id) {
     const task = this.#get(id);
