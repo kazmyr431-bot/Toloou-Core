@@ -65,7 +65,10 @@ the entire runtime exits.
 `TaskScheduler` supports one-shot tasks (`scheduleOnce`) and repeating
 tasks (`scheduleInterval`), pause, resume, cancel, status snapshots, and
 failure recording. It can run manually with `tick()` or in the background
-with `start({ intervalMs, onError })` and `stop()`.
+with `start({ intervalMs, onError })` and `stop()`. Configure
+`maxConcurrentTasks` in the constructor to run due tasks through a bounded
+worker pool (default: 1, preserving serial execution). Durable store writes
+are serialized so concurrent workers cannot overwrite one another's snapshots.
 
 For durable tasks, create a `PersistentTaskStore` and register named handlers
 before calling `initialize()`. Task definitions, payloads, due times and
