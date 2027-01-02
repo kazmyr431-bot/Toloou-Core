@@ -68,7 +68,7 @@ trigger controlled restarts, limited by `maxRestarts`. Configure `restartDelayMs
 `restartBackoffMultiplier`, and `maxRestartDelayMs` per component to apply a
 capped exponential cooldown between attempts. During the cooldown, the component
 remains degraded and the next eligible retry time is exposed as `nextRestartAt`;
-a healthy check clears the pending cooldown. Restart counts, pending cooldown timestamps, and last errors are persisted in a dedicated supervisor state file and restored during initialization; components are still started afresh after process startup. Configure the file with `TOLOOU_SUPERVISOR_STATE_FILE` (default: `./data/supervisor-state.json`). Continuous monitoring
+a healthy check clears the pending cooldown. Restart counts, pending cooldown timestamps, and last errors are persisted in a dedicated supervisor state file and restored during initialization; components are still started afresh after process startup. The runtime calls `supervisor.initialize()` after registering components and before `startAll()`, so the saved restart budget is restored before any component is started. Configure the file with `TOLOOU_SUPERVISOR_STATE_FILE` (default: `./data/supervisor-state.json`). Continuous monitoring
 runs through `startMonitoring({ intervalMs })`; overlapping checks are
 skipped. The HTTP server and task scheduler are registered as supervised
 components. SIGINT and SIGTERM stop monitoring and supervised components
